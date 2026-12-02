@@ -1,7 +1,6 @@
 import base64
 import datetime
 import re
-
 import joblib
 import numpy as np
 import pandas as pd
@@ -102,13 +101,9 @@ def load_knn_model():
       loaded_from_pkl = True
   except Exception:
     model = None
-
   if not loaded_from_pkl or not is_model_fitted(model):
     model = create_fallback_knn_model()
   return model
-
-
-knn_model = load_knn_model()
 
 
 def calculate_xwoba_xba_df(df, model):
@@ -117,7 +112,6 @@ def calculate_xwoba_xba_df(df, model):
     df["xwOBA"] = np.nan
     df["xBA"] = np.nan
     return df
-
   speed_col = next(
       (
           c
@@ -146,12 +140,10 @@ def calculate_xwoba_xba_df(df, model):
       ),
       None,
   )
-
   if not speed_col or not angle_col:
     df["xwOBA"] = np.nan
     df["xBA"] = np.nan
     return df
-
   speed_raw = (
       df[speed_col]
       .astype(str)
@@ -160,19 +152,15 @@ def calculate_xwoba_xba_df(df, model):
       .str.strip()
   )
   angle_raw = df[angle_col].astype(str).str.replace("°", "").str.strip()
-
   speed_kph = pd.to_numeric(speed_raw, errors="coerce")
   angle = pd.to_numeric(angle_raw, errors="coerce")
-
   valid_mask = speed_kph.notna() & angle.notna()
   xwoba_list = [np.nan] * len(df)
   xba_list = [np.nan] * len(df)
-
   if valid_mask.any():
     speed_mph = speed_kph[valid_mask].values * 0.621371
     angle_vals = angle[valid_mask].values
     features = np.column_stack((speed_mph, angle_vals))
-
     try:
       probs = model.predict_proba(features)
       classes = list(model.classes_)
@@ -187,11 +175,9 @@ def calculate_xwoba_xba_df(df, model):
       p_2B = get_class_prob(["2B", "double"])
       p_3B = get_class_prob(["3B", "triple"])
       p_HR = get_class_prob(["HR", "home_run"])
-
       W_1B, W_2B, W_3B, W_HR = 0.88, 1.25, 1.58, 2.05
       xba_preds = p_1B + p_2B + p_3B + p_HR
       xwoba_preds = (p_1B * W_1B) + (p_2B * W_2B) + (p_3B * W_3B) + (p_HR * W_HR)
-
       idx = 0
       for i, is_valid in enumerate(valid_mask):
         if is_valid:
@@ -200,7 +186,6 @@ def calculate_xwoba_xba_df(df, model):
           idx += 1
     except Exception as pred_err:
       st.error(f"⚠️ xwOBA/xBA の予測計算中にエラーが発生しました: {pred_err}")
-
   df["xwOBA"] = xwoba_list
   df["xBA"] = xba_list
   return df
@@ -237,13 +222,11 @@ def save_to_github(new_df, path):
   }
   res = requests.get(url, headers=headers)
   sha = res.json().get("sha") if res.status_code == 200 else None
-
   save_df = new_df.copy()
   for col in save_df.columns:
     save_df[col] = (
         save_df[col].astype(str).replace("nan", "").replace("NaT", "")
     )
-
   csv_content = save_df.to_csv(index=False)
   b64_content = base64.b64encode(csv_content.encode("utf-8-sig")).decode()
   data = {
@@ -252,7 +235,6 @@ def save_to_github(new_df, path):
   }
   if sha:
     data["sha"] = sha
-
   put_res = requests.put(url, headers=headers, json=data)
   return (
       (True, "成功")
@@ -287,11 +269,9 @@ def get_color(val, metric_name, row_idx=None, eff_val=None):
       return "rgba(173, 216, 230, 0.9)", "black"
     else:
       return "rgba(0, 0, 255, 0.9)", "white"
-
   white_metrics = ["バット角度", "バットの角度", "打球方向", "飛距離"]
   if any(m in metric_name for m in white_metrics):
     return "#FFFFFF", "black"
-
   if "打球角度" in metric_name:
     center = 15.0
     if 8.0 <= val <= 22.0:
@@ -315,7 +295,6 @@ def get_color(val, metric_name, row_idx=None, eff_val=None):
           f"rgba({rg_val}, {rg_val}, 255, 0.9)",
           "white" if intensity > 0.5 else "black",
       )
-
   if "打球速度" in metric_name:
     if val < 140:
       return "rgba(0, 0, 255, 0.9)", "white"
@@ -327,7 +306,6 @@ def get_color(val, metric_name, row_idx=None, eff_val=None):
       return "rgba(255, 182, 193, 0.9)", "black"
     else:
       return "rgba(255, 0, 0, 0.9)", "white"
-
   if "手の最大スピード" in metric_name:
     eff = eff_val if eff_val is not None else val
     if eff < 2.7:
@@ -346,7 +324,6 @@ def get_color(val, metric_name, row_idx=None, eff_val=None):
       return "rgba(173, 216, 230, 0.9)", "black"
     else:
       return "rgba(0, 0, 255, 0.9)", "white"
-
   if "パワー" in metric_name:
     if val < 3:
       return "rgba(0, 0, 255, 0.9)", "white"
@@ -358,7 +335,6 @@ def get_color(val, metric_name, row_idx=None, eff_val=None):
       return "rgba(255, 182, 193, 0.9)", "black"
     else:
       return "rgba(255, 0, 0, 0.9)", "white"
-
   if "体の回転によるバットの加速の大きさ" in metric_name:
     if val <= 5:
       return "rgba(0, 0, 255, 0.9)", "white"
@@ -370,7 +346,6 @@ def get_color(val, metric_name, row_idx=None, eff_val=None):
       return "rgba(255, 182, 193, 0.9)", "black"
     else:
       return "rgba(255, 0, 0, 0.9)", "white"
-
   if "アッパースイング度" in metric_name and row_idx is not None:
     if row_idx == 0:
       base, low, high = 6.5, 3.0, 10.0
@@ -378,7 +353,6 @@ def get_color(val, metric_name, row_idx=None, eff_val=None):
       base, low, high = 11.5, 8.0, 15.0
     else:
       base, low, high = 15.0, 10.0, 20.0
-
     if low <= val <= high:
       intensity = 1.0 - (abs(val - base) / ((high - low) / 2))
       return (
@@ -397,7 +371,6 @@ def get_color(val, metric_name, row_idx=None, eff_val=None):
           f"rgba({int(255*(1-intensity))}, {int(255*(1-intensity))}, 255, 0.9)",
           "black",
       )
-
   if "バットスピード" in metric_name:
     if val < 100:
       return "rgba(0, 0, 255, 0.9)", "white"
@@ -412,7 +385,6 @@ def get_color(val, metric_name, row_idx=None, eff_val=None):
       )
     else:
       return "rgba(255, 0, 0, 0.9)", "white"
-
   if "スイング時間" in metric_name:
     if val < 0.14:
       return "rgba(255, 0, 0, 0.9)", "white"
@@ -424,7 +396,6 @@ def get_color(val, metric_name, row_idx=None, eff_val=None):
       return "rgba(180, 180, 255, 0.9)", "black"
     else:
       return "rgba(0, 0, 255, 0.9)", "white"
-
   base, sensitivity = 105, 30
   diff = val - base
   intensity = min(abs(diff) / sensitivity, 1.0)
@@ -441,25 +412,20 @@ def get_3x3_grid(df, metric):
   grid = np.zeros((3, 3))
   counts = np.zeros((3, 3))
   eff_grid = np.zeros((3, 3))
-
   if metric not in df.columns:
     return grid, None
-
   df_c = df.copy()
   df_c["StrikeZoneX"] = pd.to_numeric(df_c["StrikeZoneX"], errors="coerce")
   df_c["StrikeZoneY"] = pd.to_numeric(df_c["StrikeZoneY"], errors="coerce")
-
   is_hand = (
       "手の最大スピード" in metric and "バットスピード (km/h)" in df_c.columns
   )
   df_c[metric] = pd.to_numeric(df_c[metric], errors="coerce")
-
   if is_hand:
     df_c["eff_calc"] = (
         pd.to_numeric(df_c["バットスピード (km/h)"], errors="coerce")
         / df_c[metric]
     )
-
   valid = df_c.dropna(subset=["StrikeZoneX", "StrikeZoneY", metric])
   for _, row in valid.iterrows():
     c = (
@@ -480,7 +446,6 @@ def get_3x3_grid(df, metric):
     counts[r, c] += 1
     if is_hand:
       eff_grid[r, c] += row["eff_calc"]
-
   return (
       np.where(counts > 0, grid / counts, 0),
       (np.where(counts > 0, eff_grid / counts, 0) if is_hand else None),
@@ -498,12 +463,10 @@ def sort_players_by_number(player_list):
 
 # --- アプリケーション本体 ---
 st.set_page_config(page_title="TOYOTA BASEBALL", layout="wide")
-
 if "ok" not in st.session_state:
   st.session_state["ok"] = False
 if "password" not in st.session_state:
   st.session_state["password"] = ""
-
 if not st.session_state["ok"]:
   st.title("⚾️ TOYOTA BASEBALL CLUB")
   val = st.text_input("PASSWORD", type="password")
@@ -515,10 +478,10 @@ if not st.session_state["ok"]:
     else:
       st.error("パスワードが正しくありません")
 else:
+  knn_model = load_knn_model()
   current_pw = st.session_state["password"]
   db_practice = load_data_from_github(GITHUB_FILE_PATH)
   db_game = load_data_from_github(GITHUB_GAME_FILE_PATH)
-
   if current_pw == "3335":
     target_players = ["#33 網谷 圭将", "#35 永濱 晃汰"]
     if not db_practice.empty:
@@ -533,13 +496,10 @@ else:
       )
       if player_col_game in db_game.columns:
         db_game = db_game[db_game[player_col_game].isin(target_players)]
-
   db_df = db_practice.copy() if not db_practice.empty else pd.DataFrame()
-
   tab1, tab2, tab3, tab4 = st.tabs(
       ["👤 個人分析", "⚔️ 比較分析", "📝 データ登録", "🏟️ 試合分析"]
   )
-
   # ---------------------------------------------------------
   # タブ1：個人分析
   # ---------------------------------------------------------
@@ -555,18 +515,15 @@ else:
       db_df[cond_col] = (
           db_df[cond_col].fillna("未設定").astype(str).str.strip()
       )
-
       all_possible_conds = sorted(db_df[cond_col].unique().tolist())
       existing_players = sort_players_by_number(
           db_df[player_col].dropna().unique().tolist()
       )
-
       c1, c2, c3, c4 = st.columns([2, 2, 2, 2])
       with c1:
         target_player = st.selectbox(
             "選手を選択", existing_players, key="p_tab1"
         )
-
       pdf = db_df[db_df[player_col] == target_player].copy()
       if not pdf.empty:
         pdf = calculate_xwoba_xba_df(pdf, knn_model)
@@ -576,7 +533,6 @@ else:
         pdf["Date_Only"] = pd.to_datetime(
             pdf["Date_Only_Str"], errors="coerce"
         ).dt.date
-
         valid_dates = pdf["Date_Only"].dropna()
         min_date = (
             min(valid_dates)
@@ -586,7 +542,6 @@ else:
         max_date = (
             max(valid_dates) if not valid_dates.empty else datetime.date.today()
         )
-
         with c2:
           date_range = st.date_input(
               "分析期間", value=(min_date, max_date), key="range_tab1"
@@ -634,15 +589,12 @@ else:
           target_metric = st.selectbox(
               "分析指標", sorted_metrics, key="m_tab1"
           )
-
         mask = pdf[cond_col].isin(sel_conds)
         if isinstance(date_range, (list, tuple)) and len(date_range) == 2:
           mask &= (pdf["Date_Only"] >= date_range[0]) & (
               pdf["Date_Only"] <= date_range[1]
           )
-
         vdf = pdf[mask].copy()
-
         if vdf.empty:
           st.warning("⚠️ 一致するデータがありません。")
         else:
@@ -657,7 +609,6 @@ else:
             vdf[target_metric] = pd.to_numeric(
                 vdf[target_metric], errors="coerce"
             )
-
           valid_vals = vdf[target_metric].dropna()
           if not valid_vals.empty:
             m_avg = valid_vals.mean()
@@ -672,7 +623,6 @@ else:
                 )
                 else ".1f"
             )
-
             m_col1, m_col2, m_col3, m_col4 = st.columns([2, 2, 2, 3])
             with m_col1:
               st.metric(
@@ -690,7 +640,6 @@ else:
                   f"💡 選択中の指標: **{target_metric}**\n\n(分析期間・条件内の全"
                   f" {len(vdf)} スイングを集計)"
               )
-
           st.subheader(f"📊 {target_metric}：ゾーン別詳細分析")
           vdf["StrikeZoneX"] = pd.to_numeric(
               vdf["StrikeZoneX"], errors="coerce"
@@ -698,7 +647,6 @@ else:
           vdf["StrikeZoneY"] = pd.to_numeric(
               vdf["StrikeZoneY"], errors="coerce"
           )
-
           hand = PLAYER_HANDS.get(target_player, "右")
           fig_heat = go.Figure()
           fig_heat.add_shape(
@@ -736,14 +684,12 @@ else:
               line=dict(color="#444", width=3),
               layer="below",
           )
-
           grid_side = 55
           z_x_start, z_y_start = -(grid_side * 2.5), 180
           grid_val = np.zeros((5, 5))
           grid_count = np.zeros((5, 5))
           grid_max = np.full((5, 5), -9999.0)
           grid_min = np.full((5, 5), 9999.0)
-
           for _, row in vdf.dropna(
               subset=["StrikeZoneX", "StrikeZoneY", target_metric]
           ).iterrows():
@@ -769,7 +715,6 @@ else:
                 if row["StrikeZoneX"] <= SZ_X_MAX
                 else 4
             )
-
             val = row[target_metric]
             grid_val[r, c] += val
             grid_count[r, c] += 1
@@ -777,7 +722,6 @@ else:
               grid_max[r, c] = val
             if val < grid_min[r, c]:
               grid_min[r, c] = val
-
           display_grid = np.where(grid_count > 0, grid_val / grid_count, 0)
           for r in range(5):
             for c in range(5):
@@ -792,7 +736,6 @@ else:
               color, f_color = get_color(
                   val_h, target_metric, row_idx=max(0, min(2, r - 1))
               )
-
               fig_heat.add_shape(
                   type="rect",
                   x0=x0,
@@ -838,7 +781,6 @@ else:
                         showlegend=False,
                     )
                 )
-
           fig_heat.add_shape(
               type="rect",
               x0=z_x_start + grid_side,
@@ -856,7 +798,6 @@ else:
               margin=dict(l=0, r=0, t=10, b=0),
           )
           st.plotly_chart(fig_heat, use_container_width=True)
-
           # 打球角度マップ
           angle_col_name = next(
               (
@@ -886,7 +827,6 @@ else:
               ),
               None,
           )
-
           if angle_col_name and speed_col_name and target_metric in vdf.columns:
             st.subheader(
                 f"📐 打球角度 (3°刻み) × 打球速度 (10km/h刻み) 別 {target_metric}"
@@ -908,7 +848,6 @@ else:
                 errors="coerce",
             )
             metric_cleaned = pd.to_numeric(vdf[target_metric], errors="coerce")
-
             angle_df = pd.DataFrame({
                 "angle": ang_cleaned,
                 "speed": spd_cleaned,
@@ -917,7 +856,6 @@ else:
             angle_df = angle_df[
                 (angle_df["angle"] >= -51) & (angle_df["angle"] <= 51)
             ]
-
             if not angle_df.empty:
               bins_angle = np.arange(-51, 54, 3)
               min_spd = int(np.floor(angle_df["speed"].min() / 10) * 10)
@@ -927,14 +865,12 @@ else:
               bins_speed = np.arange(
                   max(30, min_spd), min(180, max_spd + 10), 10
               )
-
               angle_df["bin_ang"] = pd.cut(
                   angle_df["angle"], bins=bins_angle, right=False
               )
               angle_df["bin_spd"] = pd.cut(
                   angle_df["speed"], bins=bins_speed, right=False
               )
-
               grouped = (
                   angle_df.groupby(["bin_ang", "bin_spd"], observed=False)
                   .agg(
@@ -944,7 +880,6 @@ else:
                   )
                   .reset_index()
               )
-
               grouped_valid = grouped[grouped["count"] > 0].copy()
               if not grouped_valid.empty:
                 r_list, base_list, theta_list, width_list, color_list, (
@@ -959,14 +894,12 @@ else:
                     )
                     else ".1f"
                 )
-
                 for _, row in grouped_valid.iterrows():
                   ang_b = row["bin_ang"]
                   spd_b = row["bin_spd"]
                   ang_start, ang_end = ang_b.left, ang_b.right
                   ang_center = (ang_start + ang_end) / 2.0
                   spd_start, spd_end = spd_b.left, spd_b.right
-
                   r_list.append(spd_end - spd_start)
                   base_list.append(spd_start)
                   theta_list.append(ang_center)
@@ -978,14 +911,12 @@ else:
                       f" {spd_end} km/h<br>打球数: {row['count']}球<br>平均"
                       f"{target_metric}: {m_val:{fmt}}"
                   )
-
                   text_r.append((spd_start + spd_end) / 2.0)
                   text_theta.append(ang_center)
                   val_str = f"{m_val:{fmt}}"
                   if "xwOBA" in target_metric or "xBA" in target_metric:
                     val_str = val_str.replace("0.", ".")
                   text_val.append(val_str)
-
                 is_time = "時間" in target_metric
                 colorscale = "YlOrRd_r" if is_time else "YlOrRd"
                 if "xBA" in target_metric:
@@ -998,7 +929,6 @@ else:
                   if cmin_val == cmax_val:
                     cmin_val -= 1.0
                     cmax_val += 1.0
-
                 fig_angle = go.Figure()
                 fig_angle.add_trace(
                     go.Barpolar(
@@ -1026,7 +956,6 @@ else:
                         name="Block",
                     )
                 )
-
                 fig_angle.add_trace(
                     go.Scatterpolar(
                         r=text_r,
@@ -1038,7 +967,6 @@ else:
                         showlegend=False,
                     )
                 )
-
                 fig_angle.update_layout(
                     polar=dict(
                         sector=[-51, 51],
@@ -1067,7 +995,6 @@ else:
                     showlegend=False,
                 )
                 st.plotly_chart(fig_angle, use_container_width=True)
-
           st.subheader(f"📍 {target_metric}：インパクトポイント")
           fig_point = go.Figure()
           fig_point.add_shape(
@@ -1113,7 +1040,6 @@ else:
               y1=SZ_Y_MAX,
               line=dict(color="rgba(255,255,255,0.8)", width=4),
           )
-
           for _, row in vdf.dropna(
               subset=["StrikeZoneX", "StrikeZoneY", target_metric]
           ).iterrows():
@@ -1141,7 +1067,6 @@ else:
                     showlegend=False,
                 )
             )
-
           fig_point.update_layout(
               height=750,
               xaxis=dict(range=[-130, 130], visible=False),
@@ -1149,7 +1074,6 @@ else:
               margin=dict(l=0, r=0, t=10, b=0),
           )
           st.plotly_chart(fig_point, use_container_width=True)
-
           st.subheader(f"📈 {target_metric}：月別推移")
           pdf_for_graph = pdf.copy()
           if (
@@ -1163,7 +1087,6 @@ else:
             pdf_for_graph[target_metric] = pd.to_numeric(
                 pdf_for_graph[target_metric], errors="coerce"
             )
-
           pdf_for_graph["Month_Name"] = (
               pd.to_datetime(pdf_for_graph["Date_Only"]).dt.month.astype(str)
               + "月"
@@ -1174,7 +1097,6 @@ else:
           graph_df = pdf_for_graph[
               pdf_for_graph[cond_col].isin(sel_conds)
           ].dropna(subset=[target_metric])
-
           if not graph_df.empty:
             monthly_stats = (
                 graph_df.groupby(["Month_Sort", "Month_Name"])[target_metric]
@@ -1182,14 +1104,12 @@ else:
                 .reset_index()
             )
             monthly_stats = monthly_stats.sort_values("Month_Sort")
-
             fig_trend = go.Figure()
             is_time = "時間" in target_metric
             trend_best_label = "月間最速(MIN)" if is_time else "月間最大(MAX)"
             trend_best_val = (
                 monthly_stats["min"] if is_time else monthly_stats["max"]
             )
-
             fig_trend.add_trace(
                 go.Scatter(
                     x=monthly_stats["Month_Name"],
@@ -1223,7 +1143,6 @@ else:
                 xaxis=dict(type="category"),
             )
             st.plotly_chart(fig_trend, use_container_width=True)
-
   # ---------------------------------------------------------
   # タブ2：比較分析
   # ---------------------------------------------------------
@@ -1236,7 +1155,6 @@ else:
       existing_players = sort_players_by_number(
           db_df[player_col].dropna().unique().tolist()
       )
-
       keywords = [
           "スコア",
           "速度",
@@ -1265,7 +1183,6 @@ else:
       sorted_comp_metrics = [m for m in priority if m in all_metrics_c] + [
           m for m in all_metrics_c if m not in priority
       ]
-
       c1, c2 = st.columns(2)
       with c1:
         comp_metric = st.selectbox("比較指標", sorted_comp_metrics, key="m_tab2")
@@ -1282,13 +1199,11 @@ else:
             default=all_conds_c,
             key="cond_tab2",
         )
-
       db_df_c = db_df.copy()
       db_df_c[cond_col] = (
           db_df_c[cond_col].fillna("未設定").astype(str).str.strip()
       )
       fdf = db_df_c[db_df_c[cond_col].isin(sel_conds_c)].copy()
-
       if not fdf.empty and comp_metric:
         if "手の最大スピード" in comp_metric:
           fdf[comp_metric] = pd.to_numeric(
@@ -1296,18 +1211,14 @@ else:
           ) / pd.to_numeric(fdf[comp_metric], errors="coerce")
         else:
           fdf[comp_metric] = pd.to_numeric(fdf[comp_metric], errors="coerce")
-
         fdf["StrikeZoneY"] = pd.to_numeric(
             fdf["StrikeZoneY"], errors="coerce"
         )
-
         is_time = "スイング時間" in comp_metric
         is_upper = "アッパースイング度" in comp_metric
-
         st.subheader(
             f"🥇 {'理想範囲への的中率' if is_upper else '指標別'} トップ3"
         )
-
         if is_upper:
 
           def check_success(row):
@@ -1342,13 +1253,11 @@ else:
               else (f"{s:.3f}" if is_time else f"{s:.1f}")
               for s in top3_series.values
           ]
-
         top3_names = top3_series.index.tolist()
         podium_order = (
             [1, 0, 2] if len(top3_names) >= 3 else list(range(len(top3_names)))
         )
         t_cols = st.columns(3)
-
         for i, idx in enumerate(podium_order):
           if idx < len(top3_names):
             name, score_str, rank = (
@@ -1409,7 +1318,6 @@ else:
                   key=f"top3_{rank}",
                   config={"displayModeBar": False},
               )
-
         st.markdown("---")
         st.subheader("🆚 2名ピックアップ比較")
         ca, cb = st.columns(2)
@@ -1421,7 +1329,6 @@ else:
           player_b = st.selectbox(
               "選手Bを選択", existing_players, key="compare_b"
           )
-
         if player_a and player_b:
           limit = (
               0.05
@@ -1430,7 +1337,6 @@ else:
           )
           g_a, _ = get_3x3_grid(fdf[fdf[player_col] == player_a], comp_metric)
           g_b, _ = get_3x3_grid(fdf[fdf[player_col] == player_b], comp_metric)
-
           p_cols = st.columns(2)
           for idx, (name, mine, yours) in enumerate(
               [(player_a, g_a, g_b), (player_b, g_b, g_a)]
@@ -1459,7 +1365,6 @@ else:
                         if (v < ov and v > 0 and ov > 0)
                         else "black"
                     )
-
                   fig_pair.add_shape(
                       type="rect",
                       x0=c_idx - 0.5,
@@ -1496,7 +1401,6 @@ else:
               st.plotly_chart(
                   fig_pair, use_container_width=True, key=f"pair_{idx}"
               )
-
   # ---------------------------------------------------------
   # タブ3：データ登録
   # ---------------------------------------------------------
@@ -1506,7 +1410,6 @@ else:
         ["🏋️ 練習データ登録", "🏟️ 試合データ登録"]
     )
     reg_players_sorted = sort_players_by_number(PLAYERS)
-
     with sub_tab_practice:
       c1, c2 = st.columns(2)
       with c1:
@@ -1519,18 +1422,15 @@ else:
             value=datetime.date.today(),
             key="reg_d_practice",
         )
-
       p_uploaded_file = st.file_uploader(
           "練習のExcelファイルをアップロード (.xlsx)",
           type=["xlsx"],
           key="file_practice",
       )
-
       if p_uploaded_file is not None:
         try:
           input_df = pd.read_excel(p_uploaded_file)
           input_df["試合区別"] = "練習"
-
           if st.button("練習データをGitHubへ保存"):
             with st.spinner("保存中..."):
               time_col_name = input_df.columns[0]
@@ -1545,7 +1445,6 @@ else:
                   "SpinDirection": "回転方向",
               }
               input_df = input_df.rename(columns=cmap)
-
               date_str = p_reg_date.strftime("%Y-%m-%d")
               input_df["DateTime"] = (
                   date_str + " " + input_df["time_col"].astype(str).str.strip()
@@ -1553,14 +1452,12 @@ else:
               input_df["Player Name"] = p_reg_player
               if "スイング条件" not in input_df.columns:
                 input_df["スイング条件"] = "未設定"
-
               latest_db = load_data_from_github(GITHUB_FILE_PATH)
               updated_db = (
                   pd.concat([latest_db, input_df], ignore_index=True)
                   if not latest_db.empty
                   else input_df
               )
-
               success, message = save_to_github(updated_db, GITHUB_FILE_PATH)
               if success:
                 st.success("✅ 練習データを保存しました！")
@@ -1569,7 +1466,6 @@ else:
                 st.error(f"❌ 失敗: {message}")
         except Exception as e:
           st.error(f"❌ エラー: {e}")
-
     with sub_tab_game:
       c1, c2, c3 = st.columns(3)
       with c1:
@@ -1593,23 +1489,19 @@ else:
             ],
             key="reg_cat_game",
         )
-
       g_uploaded_file = st.file_uploader(
           "試合のExcelファイルをアップロード (.xlsx)",
           type=["xlsx"],
           key="file_game",
       )
-
       if g_uploaded_file is not None:
         try:
           input_df = pd.read_excel(g_uploaded_file)
           input_df["試合区別"] = game_category
-
           if "コース" in input_df.columns:
             coords = input_df["コース"].apply(convert_course_to_coord)
             input_df["StrikeZoneX"] = [c[0] for c in coords]
             input_df["StrikeZoneY"] = [c[1] for c in coords]
-
           if st.button("試合データをGitHubへ保存"):
             with st.spinner("保存中..."):
               time_col_name = input_df.columns[0]
@@ -1624,7 +1516,6 @@ else:
                   "SpinDirection": "回転方向",
               }
               input_df = input_df.rename(columns=cmap)
-
               date_str = g_reg_date.strftime("%Y-%m-%d")
               input_df["DateTime"] = (
                   date_str + " " + input_df["time_col"].astype(str).str.strip()
@@ -1632,14 +1523,12 @@ else:
               input_df["Player Name"] = g_reg_player
               if "スイング条件" not in input_df.columns:
                 input_df["スイング条件"] = "未設定"
-
               latest_db = load_data_from_github(GITHUB_GAME_FILE_PATH)
               updated_db = (
                   pd.concat([latest_db, input_df], ignore_index=True)
                   if not latest_db.empty
                   else input_df
               )
-
               success, message = save_to_github(
                   updated_db, GITHUB_GAME_FILE_PATH
               )
@@ -1650,7 +1539,6 @@ else:
                 st.error(f"❌ 失敗: {message}")
         except Exception as e:
           st.error(f"❌ エラー: {e}")
-
   # ---------------------------------------------------------
   # タブ4：試合分析
   # ---------------------------------------------------------
@@ -1658,23 +1546,22 @@ else:
     st.title("🏟️ 試合分析")
     if not db_game.empty:
       game_player_col = (
-          "Player Name" if "Player Name" in db_game.columns else db_game.columns[-1]
+          "Player Name"
+          if "Player Name" in db_game.columns
+          else db_game.columns[-1]
       )
       game_players = sort_players_by_number(
           db_game[game_player_col].dropna().unique().tolist()
       )
-
       c1, c2, c3 = st.columns([2, 3, 3])
       with c1:
         target_game_player = st.selectbox(
             "分析する選手を選択", game_players, key="p_tab4"
         )
-
       player_hand = PLAYER_HANDS.get(target_game_player, "右")
       st.markdown(
           f"👤 **{target_game_player}** ({player_hand}打者) の視点で表示中"
       )
-
       gdf = db_game[db_game[game_player_col] == target_game_player].copy()
       if not gdf.empty:
         gdf["Date_Only_Str"] = gdf["DateTime"].astype(str).str.slice(0, 10)
@@ -1682,7 +1569,6 @@ else:
             gdf["Date_Only_Str"], format="%Y-%m-%d", errors="coerce"
         )
         valid_dates = gdf["DateTime_Parsed"].dropna()
-
         if valid_dates.empty:
           st.error(
               "⚠️"
@@ -1691,7 +1577,6 @@ else:
         else:
           min_date = valid_dates.min().date()
           max_date = valid_dates.max().date()
-
           period_preset = st.selectbox(
               "📅 分析対象の期間を選択",
               [
@@ -1706,7 +1591,6 @@ else:
               ],
               key="period_preset_tab4",
           )
-
           if period_preset == "全期間":
             start_date, end_date = min_date, max_date
           elif period_preset == "当日":
@@ -1751,12 +1635,10 @@ else:
               start_date, end_date = selected_date_range
             else:
               start_date, end_date = min_date, max_date
-
           gdf = gdf[
               (gdf["DateTime_Parsed"].dt.date >= start_date)
               & (gdf["DateTime_Parsed"].dt.date <= end_date)
           ].copy()
-
           if gdf.empty:
             st.warning(
                 "選択された期間に一致するデータがありません。期間を変更してください。"
@@ -1768,14 +1650,12 @@ else:
               selected_cat = st.selectbox(
                   "試合種別を選択", game_cats, key="cat_tab4"
               )
-
             if selected_cat == "全試合":
               cat_filtered_df = gdf.copy()
             else:
               cat_filtered_df = gdf[
                   gdf["試合区別"] == selected_cat
               ].copy()
-
             opponent_col = cat_filtered_df.columns[0]
             cat_filtered_df["Match_Label"] = (
                 cat_filtered_df[opponent_col].astype(str)
@@ -1786,12 +1666,10 @@ else:
             match_options = ["全試合合計"] + sorted(
                 cat_filtered_df["Match_Label"].unique().tolist(), reverse=True
             )
-
             with c3:
               selected_match = st.selectbox(
                   "試合（対戦相手）を選択", match_options, key="match_tab4"
               )
-
             if selected_match == "全試合合計":
               final_gdf = cat_filtered_df.copy()
               display_title = f"📊 {selected_cat} 合計データ"
@@ -1800,10 +1678,8 @@ else:
                   cat_filtered_df["Match_Label"] == selected_match
               ].copy()
               display_title = f"⚡️ {selected_match}"
-
             if not final_gdf.empty:
               st.markdown(f"### {display_title}")
-
               # --- 「加速」をキーワードに追加し、「体の回転によるバットの加速の大きさ」を選択可能に修正 ---
               keywords_h = [
                   "速度",
@@ -1829,11 +1705,9 @@ else:
                   .dropna()
                   .any()
               ]
-
               target_metric_h = st.selectbox(
                   "分析する指標を選択", valid_metrics_h, key="m_tab4_h"
               )
-
               if (
                   "手の最大スピード" in target_metric_h
                   and "バットスピード (km/h)" in final_gdf.columns
@@ -1845,23 +1719,19 @@ else:
                 final_gdf[target_metric_h] = pd.to_numeric(
                     final_gdf[target_metric_h], errors="coerce"
                 )
-
               SMALLER_IS_BETTER = any(
                   k in target_metric_h for k in ["時間", "度", "誤差", "ブレ"]
               )
-
               final_gdf["StrikeZoneX"] = pd.to_numeric(
                   final_gdf["StrikeZoneX"], errors="coerce"
               )
               final_gdf["StrikeZoneY"] = pd.to_numeric(
                   final_gdf["StrikeZoneY"], errors="coerce"
               )
-
               strike_col = final_gdf.columns[2]
               final_gdf[strike_col] = pd.to_numeric(
                   final_gdf[strike_col], errors="coerce"
               )
-
               df_early = final_gdf[final_gdf[strike_col] != 2].copy()
               df_two = final_gdf[final_gdf[strike_col] == 2].copy()
 
@@ -1884,7 +1754,6 @@ else:
               avg_two, best_two, cnt_two = get_stats(
                   df_two, target_metric_h, SMALLER_IS_BETTER
               )
-
               fmt = (
                   "{:.3f}"
                   if "時間" in target_metric_h
@@ -1895,7 +1764,6 @@ else:
                   )
               )
               label_best = "最小(Best)" if SMALLER_IS_BETTER else "最高(Best)"
-
               st.markdown(
                   f"##### 📈 ストライク状況別比較 ({target_metric_h})"
               )
@@ -1910,7 +1778,6 @@ else:
                 sc1.metric("平均", fmt.format(avg_total))
                 sc2.metric(label_best, fmt.format(best_total))
                 st.caption(f"計 {cnt_total} 打席")
-
               with sum_c2:
                 st.markdown(
                     "<div style='text-align: center; font-weight: bold; color:"
@@ -1921,7 +1788,6 @@ else:
                 sc3.metric("平均", fmt.format(avg_early))
                 sc4.metric(label_best, fmt.format(best_early))
                 st.caption(f"計 {cnt_early} 打席")
-
               with sum_c3:
                 st.markdown(
                     "<div style='text-align: center; font-weight: bold; color:"
@@ -1932,15 +1798,12 @@ else:
                 sc5.metric("平均", fmt.format(avg_two))
                 sc6.metric(label_best, fmt.format(best_two))
                 st.caption(f"計 {cnt_two} 打席")
-
               st.markdown("---")
-
               view_mode = st.radio(
                   "表示するヒートマップの状況を選択",
                   ["全状況", "0,1ストライク", "2ストライク"],
                   horizontal=True,
               )
-
               if view_mode == "0,1ストライク":
                 vdf_h = df_early.dropna(
                     subset=["StrikeZoneX", "StrikeZoneY", target_metric_h]
@@ -1953,7 +1816,6 @@ else:
                 vdf_h = final_gdf.dropna(
                     subset=["StrikeZoneX", "StrikeZoneY", target_metric_h]
                 ).copy()
-
               st.subheader(f"🎯 コース別詳細分析 ({view_mode})")
               inner_side = "右側" if player_hand == "左" else "左側"
               outer_side = "左側" if player_hand == "左" else "右側"
@@ -1961,7 +1823,6 @@ else:
                   f"※{player_hand}打者目線: {inner_side}が内角 /"
                   f" {outer_side}が外角"
               )
-
               if not vdf_h.empty:
                 fig_heat_g = go.Figure()
                 fig_heat_g.add_shape(
@@ -1974,10 +1835,8 @@ else:
                     line_width=1,
                     layer="below",
                 )
-
                 grid_val_g = np.zeros((3, 3))
                 grid_count_g = np.zeros((3, 3))
-
                 for _, row in vdf_h.iterrows():
                   x, y = row["StrikeZoneX"], row["StrikeZoneY"]
                   if x < SZ_X_TH1:
@@ -1987,36 +1846,29 @@ else:
                   else:
                     c_raw = 2
                   c = (2 - c_raw) if player_hand == "左" else c_raw
-
                   if y > SZ_Y_TH2:
                     r = 0
                   elif y > SZ_Y_TH1:
                     r = 1
                   else:
                     r = 2
-
                   grid_val_g[r, c] += row[target_metric_h]
                   grid_count_g[r, c] += 1
-
                 display_grid_g = np.where(
                     grid_count_g > 0, grid_val_g / grid_count_g, 0
                 )
-
                 w = (SZ_X_MAX - SZ_X_MIN) / 3
                 h_grid = (SZ_Y_MAX - SZ_Y_MIN) / 3
-
                 for r_idx in range(3):
                   for c_idx in range(3):
                     x0, x1 = SZ_X_MIN + c_idx * w, SZ_X_MIN + (c_idx + 1) * w
                     y1 = SZ_Y_MAX - r_idx * h_grid
                     y0 = y1 - h_grid
-
                     v = display_grid_g[r_idx, c_idx]
                     cnt = int(grid_count_g[r_idx, c_idx])
                     color, f_color = get_color(
                         v, target_metric_h, row_idx=r_idx
                     )
-
                     fig_heat_g.add_shape(
                         type="rect",
                         x0=x0,
@@ -2026,7 +1878,6 @@ else:
                         fillcolor=color,
                         line=dict(color="#444", width=2),
                     )
-
                     if v > 0:
                       txt = fmt.format(v)
                       fig_heat_g.add_annotation(
@@ -2043,7 +1894,6 @@ else:
                           showarrow=False,
                           font=dict(size=10, color=f_color),
                       )
-
                 fig_heat_g.update_layout(
                     width=420,
                     height=500,
@@ -2062,7 +1912,6 @@ else:
                 st.plotly_chart(fig_heat_g, config={"displayModeBar": False})
               else:
                 st.warning(f"{view_mode} の有効なデータがありません。")
-
               st.markdown("---")
               st.write("🔍 **詳細データ一覧**")
               cols_idx = list(range(1, 6)) + list(
