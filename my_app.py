@@ -762,13 +762,8 @@ HOME_CSS = """
   border-top:1px solid rgba(255,255,255,.15);font-size:.95rem}
 .hm-badge{display:inline-block;background:rgba(255,255,255,.22);border-radius:999px;
   padding:1px 10px;font-size:.75rem;margin-left:6px}
-.hm-photo-strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;
-  margin:0 0 12px;padding:10px;border-radius:14px;
-  background:linear-gradient(90deg,rgba(11,31,77,.65),rgba(20,30,48,.65));
-  border:1px solid rgba(255,255,255,.12)}
-@media (max-width:900px){.hm-photo-strip{grid-template-columns:repeat(3,minmax(0,1fr));}}
 .hm-photo-tile{background:rgba(15,23,42,.85);border-radius:10px;overflow:hidden;
-  border:1px solid rgba(255,255,255,.14);text-align:center}
+  border:1px solid rgba(255,255,255,.14);text-align:center;margin-bottom:4px}
 .hm-photo-tile img{width:100%;height:118px;object-fit:cover;object-position:top;display:block}
 .hm-photo-label{padding:4px 6px;font-size:.78rem;font-weight:700;color:#fff;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -874,7 +869,7 @@ def build_ticker(records, hot, meta, day_label):
 
 
 def render_home_photo_strip(active_players):
-    """ホーム画面の最上部に、登録済み選手写真をランダムに並べて表示する。"""
+    """ホーム画面の最上部に、登録済み選手写真をランダムに並べて表示し、押すと個人分析へ遷移する。"""
     candidates = [p for p in active_players if _get_player_photo_url(p)]
     if not candidates:
         candidates = list(PLAYER_PHOTOS.keys())
@@ -884,26 +879,38 @@ def render_home_photo_strip(active_players):
     if "home_photo_strip" not in st.session_state:
         st.session_state["home_photo_strip"] = random.sample(candidates, count)
     else:
-        valid_saved = [p for p in st.session_state["home_photo_strip"] if _get_player_photo_url(p)]
+        valid_saved = [
+            p for p in st.session_state["home_photo_strip"] if _get_player_photo_url(p)
+        ]
         if len(valid_saved) < count:
             st.session_state["home_photo_strip"] = random.sample(candidates, count)
 
-    tiles = []
-    for p in st.session_state["home_photo_strip"][:count]:
-        uri = _fetch_photo_data_uri(_get_player_photo_url(p))
-        if not uri:
-            continue
-        tiles.append(
-            f"<div class='hm-photo-tile'>"
-            f"<img src='{uri}' alt='{_esc(p)}' />"
-            f"<div class='hm-photo-label'>{_esc(p)}</div>"
-            f"</div>"
-        )
-    if tiles:
-        st.markdown(
-            f"<div class='hm-photo-strip'>{''.join(tiles)}</div>",
-            unsafe_allow_html=True,
-        )
+    shown = [
+        (p, _fetch_photo_data_uri(_get_player_photo_url(p)))
+        for p in st.session_state["home_photo_strip"][:count]
+    ]
+    shown = [(p, uri) for p, uri in shown if uri]
+    if not shown:
+        return
+
+    with st.container(border=True):
+        cols = st.columns(len(shown))
+        for idx, (col, (p, uri)) in enumerate(zip(cols, shown)):
+            with col:
+                st.markdown(
+                    f"<div class='hm-photo-tile'>"
+                    f"<img src='{uri}' alt='{_esc(p)}' />"
+                    f"<div class='hm-photo-label'>{_esc(p)}</div>"
+                    f"</div>",
+                    unsafe_allow_html=True,
+                )
+                if st.button(
+                    "個人分析へ",
+                    key=f"home_photo_btn_{idx}_{p}",
+                    use_container_width=True,
+                ):
+                    st.session_state["_pending_nav"] = ("👤 個人分析", p)
+                    st.rerun()
 
 
 def render_home_tab(db_df, model, is_admin=False):
@@ -1749,6 +1756,18 @@ else:
         "🏟️ 試合分析",
     )
     PAGES = [P_HOME, P_PERSONAL, P_COMPARE] + ([P_REGISTER] if is_admin else []) + [P_GAME]
+
+    # ホーム写真クリック等による保留中の画面・選手遷移をウィジェット描画前に適用
+    pending_nav = st.session_state.pop("_pending_nav", None)
+    if pending_nav is not None:
+        target_page, target_player = pending_nav
+        if target_page in PAGES:
+            st.session_state["nav_page"] = target_page
+        if target_player:
+            st.session_state["_sel_player"] = target_player
+            st.session_state["sidebar_personal_player"] = target_player
+        st.session_state["p_view"] = "全項目一覧"
+
     st.markdown(NAV_CSS, unsafe_allow_html=True)
 
     selected_player = None
