@@ -56,6 +56,49 @@ PLAYER_HANDS = {
 }
 PLAYERS = list(PLAYER_HANDS.keys())
 
+PLAYER_PHOTOS = {
+    "#1 熊田 任洋": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/1%20%E7%86%8A%E7%94%B0.png",
+    "#2 逢澤 崚介": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/2%20%E9%80%A2%E6%BE%A4.png",
+    "#3 三塚 武蔵": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/3%20%E4%B8%89%E5%A1%9A.png",
+    "#4 北村 祥治": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/4%20%E5%8C%97%E6%9D%91.png",
+    "#5 前田 健伸": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/5%20%E5%89%8D%E7%94%B0.png",
+    "#6 佐藤 勇基": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/6%20%E4%BD%90%E8%97%A4.png",
+    "#7 西村 友哉": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/7%20%E5%8F%8B%E5%93%89.png",
+    "#8 和田 佳大": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/8%20%E5%92%8C%E7%94%B0.png",
+    "#9 今泉 颯太": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/9%20%E4%BB%8A%E6%B3%89.png",
+    "#10 福井 章吾": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/10%20%E7%A6%8F%E4%BA%95.png",
+    "#11 大栄 陽斗": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/11%20%E5%A4%A7%E6%A0%84.png",
+    "#22 高祖 健輔": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/22%20%E9%AB%98%E7%A5%96.png",
+    "#23 箱山 遥人": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/23%20%E7%AE%B1%E5%B1%B1.png",
+    "#24 坂巻 尚哉": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/24%20%E5%9D%82%E5%B7%BB.png",
+    "#26 西村 彰浩": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/26%20%E5%BD%B0%E6%B5%A9.png",
+    "#27 小畑 尋規": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/27%20%E5%B0%8F%E7%95%91.png",
+    "#28 宮崎 仁斗": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/28%20%E5%AE%AE%E5%B4%8E.png",
+    "#29 徳本 健太朗": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/29%20%E5%BE%B3%E6%9C%AC.png",
+    "#39 柳 元珍": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/39%20%E6%9F%B3.png",
+    "#99 尾瀬 雄大": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/99%20%E5%B0%BE%E7%80%AC.png",
+}
+
+
+def _to_raw_github_url(url: str) -> str:
+    if not url:
+        return ""
+    return url.replace(
+        "https://github.com/", "https://raw.githubusercontent.com/"
+    ).replace("/blob/", "/")
+
+
+def _get_player_photo_url(player: str) -> str:
+    if player in PLAYER_PHOTOS:
+        return _to_raw_github_url(PLAYER_PHOTOS[player])
+    m = re.match(r"^(#\d+)\s+", str(player).strip())
+    if m:
+        prefix = m.group(1) + " "
+        for k, v in PLAYER_PHOTOS.items():
+            if k.startswith(prefix):
+                return _to_raw_github_url(v)
+    return ""
+
 
 # --- モデルが学習済み(fitted)か確認するヘルパー関数 ---
 def is_model_fitted(model):
@@ -1085,6 +1128,10 @@ OV_CSS = """
 .ov-hex-red{background:#fff1f2;color:#991b1b;border:2px solid #ef4444}
 .ov-hex-blue{background:#eff6ff;color:#1e3a8a;border:2px solid #3b82f6}
 .ov-hex-white{background:#ffffff;color:#111827;border:2px solid #cbd5e1}
+.ov-photo-card{border-radius:14px;padding:12px;background:linear-gradient(135deg,#1e293b,#0f172a);
+  border:1px solid rgba(255,255,255,.16);box-shadow:0 4px 14px rgba(0,0,0,.3);text-align:center}
+.ov-photo-card img{border-radius:12px;max-height:390px;width:100%;object-fit:cover;object-position:top}
+.ov-photo-cap{margin-top:8px;color:#fff;font-weight:700;font-size:1rem}
 .ov-detail-box{border-radius:12px;padding:10px 14px;margin:4px 0 14px;
   background:rgba(36,59,85,.35);border:1px solid rgba(255,255,255,.16)}
 </style>
@@ -1174,27 +1221,21 @@ def _score_value_by_color_rule(val, mode):
         return 0.0
     v = float(val)
     if mode == "bat_speed":
-        # 100以下=0(青), 120以上=10(赤)
         score = (v - 100.0) / (120.0 - 100.0) * 10.0
     elif mode == "swing_time":
-        # 0.17以上=0(青), 0.14以下=10(赤)
         score = (0.17 - v) / (0.17 - 0.14) * 10.0
     elif mode == "upper":
-        # 理想中心15.0°=10, 15°から15°離れると0
         dist = abs(v - 15.0)
         score = (1.0 - dist / 15.0) * 10.0
     elif mode == "exit_velo":
-        # 140以下=0(青), 161以上=10(赤)
         score = (v - 140.0) / (161.0 - 140.0) * 10.0
     elif mode == "launch_angle":
-        # 打球角度: 15°=10, 8°または22°付近=5, そこから15°離れる(-7°または37°)=0
         dist = abs(v - 15.0)
         if dist <= 7.0:
             score = 10.0 - (dist / 7.0) * 5.0
         else:
             score = 5.0 - ((dist - 7.0) / 15.0) * 5.0
     elif mode == "power":
-        # 3.0以下=0(青), 4.5以上=10(赤)
         score = (v - 3.0) / (4.5 - 3.0) * 10.0
     else:
         score = 5.0
@@ -1202,7 +1243,7 @@ def _score_value_by_color_rule(val, mode):
 
 
 def _render_hex_radar(cur_all, metrics, player):
-    """全項目一覧の最上部に6角形能力図（色付け基準0〜10点・下位33%青/上位33%赤/他白）を描画。"""
+    """全項目一覧の最上部に6角形能力図（左）と選手写真（右）を並べて描画。"""
     labels = []
     player_scores = []
     team_scores = []
@@ -1220,7 +1261,9 @@ def _render_hex_radar(cur_all, metrics, player):
             p_means = cur_all.groupby("player")[col].mean()
 
         p_val = _score_value_by_color_rule(p_means.get(player, np.nan), mode)
-        t_val = _score_value_by_color_rule(p_means.mean() if not p_means.empty else np.nan, mode)
+        t_val = _score_value_by_color_rule(
+            p_means.mean() if not p_means.empty else np.nan, mode
+        )
 
         labels.append(label)
         player_scores.append(p_val)
@@ -1247,52 +1290,83 @@ def _render_hex_radar(cur_all, metrics, player):
         line_color = "#f8fafc"
         fill_color = "rgba(248, 250, 252, 0.22)"
 
-    st.markdown(
-        f"<div class='ov-hex-banner {tier_cls}'>"
-        f"🕸️ 6項目能力図（色基準 0〜10点評価） ／ 合計 <b>{my_total:.1f} / 60.0</b>"
-        f"</div>",
-        unsafe_allow_html=True,
-    )
+    col_radar, col_photo = st.columns([1.45, 1.0])
 
-    theta = labels + [labels[0]]
-    r_player = player_scores + [player_scores[0]]
-    r_team = team_scores + [team_scores[0]]
+    with col_radar:
+        st.markdown(
+            f"<div class='ov-hex-banner {tier_cls}'>"
+            f"🕸️ 6項目能力図（色基準 0〜10点評価） ／ 合計 <b>{my_total:.1f} / 60.0</b>"
+            f"</div>",
+            unsafe_allow_html=True,
+        )
 
-    fig = go.Figure()
-    fig.add_trace(
-        go.Scatterpolar(
-            r=r_team,
-            theta=theta,
-            name="チーム平均（薄線）",
-            mode="lines+markers",
-            line=dict(color="rgba(180, 190, 210, 0.55)", width=1.5, dash="dot"),
-            marker=dict(size=5, color="rgba(180, 190, 210, 0.7)"),
-            fill="toself",
-            fillcolor="rgba(180, 190, 210, 0.08)",
+        theta = labels + [labels[0]]
+        r_player = player_scores + [player_scores[0]]
+        r_team = team_scores + [team_scores[0]]
+
+        fig = go.Figure()
+        fig.add_trace(
+            go.Scatterpolar(
+                r=r_team,
+                theta=theta,
+                name="チーム平均（薄線）",
+                mode="lines+markers",
+                line=dict(color="rgba(180, 190, 210, 0.55)", width=1.5, dash="dot"),
+                marker=dict(size=5, color="rgba(180, 190, 210, 0.7)"),
+                fill="toself",
+                fillcolor="rgba(180, 190, 210, 0.08)",
+            )
         )
-    )
-    fig.add_trace(
-        go.Scatterpolar(
-            r=r_player,
-            theta=theta,
-            name=f"{player}（太線）",
-            mode="lines+markers",
-            line=dict(color=line_color, width=5),
-            marker=dict(size=8, color=line_color),
-            fill="toself",
-            fillcolor=fill_color,
+        fig.add_trace(
+            go.Scatterpolar(
+                r=r_player,
+                theta=theta,
+                name=f"{player}（太線）",
+                mode="lines+markers",
+                line=dict(color=line_color, width=5),
+                marker=dict(size=8, color=line_color),
+                fill="toself",
+                fillcolor=fill_color,
+            )
         )
-    )
-    fig.update_layout(
-        polar=dict(
-            radialaxis=dict(visible=True, range=[0, 10], tickvals=[0, 2, 4, 6, 8, 10]),
-            bgcolor="rgba(15, 23, 42, 0.35)",
-        ),
-        height=430,
-        margin=dict(l=40, r=40, t=30, b=30),
-        legend=dict(orientation="h", yanchor="bottom", y=1.04, xanchor="center", x=0.5),
-    )
-    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+        fig.update_layout(
+            polar=dict(
+                radialaxis=dict(
+                    visible=True, range=[0, 10], tickvals=[0, 2, 4, 6, 8, 10]
+                ),
+                bgcolor="rgba(15, 23, 42, 0.35)",
+            ),
+            height=430,
+            margin=dict(l=40, r=40, t=30, b=30),
+            legend=dict(
+                orientation="h", yanchor="bottom", y=1.04, xanchor="center", x=0.5
+            ),
+        )
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+
+    with col_photo:
+        photo_url = _get_player_photo_url(player)
+        hand = PLAYER_HANDS.get(player, "-")
+        st.markdown("<div class='ov-photo-card'>", unsafe_allow_html=True)
+        if photo_url:
+            try:
+                resp = requests.get(photo_url, timeout=6)
+                if resp.status_code == 200 and resp.content:
+                    b64_img = base64.b64encode(resp.content).decode()
+                    st.markdown(
+                        f"<img src='data:image/png;base64,{b64_img}' alt='{_esc(player)}' />",
+                        unsafe_allow_html=True,
+                    )
+                else:
+                    st.info("選手写真を読み込めませんでした。")
+            except Exception:
+                st.info("選手写真を読み込めませんでした。")
+        else:
+            st.info("この選手の写真は未登録です。")
+        st.markdown(
+            f"<div class='ov-photo-cap'>{_esc(player)}（{hand}打）</div></div>",
+            unsafe_allow_html=True,
+        )
 
 
 def _spark_measured_days(me_df, all_df, col, color="#4a90d9", height=155):
@@ -1382,7 +1456,11 @@ def render_player_overview(db_df, model, player):
         return
     latest = base["Day"].max()
     n_days = {"直近7日": 7, "直近30日": 30, "全期間": None}[period]
-    cur_all = base if n_days is None else base[base["Day"] > latest - pd.Timedelta(days=n_days)]
+    cur_all = (
+        base
+        if n_days is None
+        else base[base["Day"] > latest - pd.Timedelta(days=n_days)]
+    )
     me = cur_all[cur_all["player"] == player]
     if me.empty:
         st.warning(f"{player} の {period} のデータがありません。期間を広げてみてください。")
@@ -1392,7 +1470,7 @@ def render_player_overview(db_df, model, player):
         f"条件: {', '.join(sel_conds)} ／ {len(me)}スイング"
     )
 
-    # 全項目一覧の最上部：六角形能力図
+    # 全項目一覧の最上部：六角形能力図（左）＋選手写真（右）
     _render_hex_radar(cur_all, metrics, player)
 
     player_means_df = cur_all.groupby("player")[metrics].mean()
@@ -1415,10 +1493,16 @@ def render_player_overview(db_df, model, player):
                 hit = me_hit.mean()
                 player_hit_means = all_hit.groupby(cur_all["player"]).mean()
                 t_hit = player_hit_means.mean()
-                rank, top_pct = _calc_percentile_rank(player_hit_means, player, smaller=False)
+                rank, top_pct = _calc_percentile_rank(
+                    player_hit_means, player, smaller=False
+                )
                 d = (hit - t_hit) * 100
                 cls = "ov-up" if d >= 0 else "ov-down"
-                rank_txt = f"<span class='ov-rank'>チーム内{rank}位・上位{top_pct:.0f}%</span>" if rank is not None else ""
+                rank_txt = (
+                    f"<span class='ov-rank'>チーム内{rank}位・上位{top_pct:.0f}%</span>"
+                    if rank is not None
+                    else ""
+                )
                 sub1 = f"理想範囲への的中率 <b>{hit*100:.1f}%</b>"
                 sub2 = (
                     f"チーム {t_hit*100:.1f}% {rank_txt} "
@@ -1426,12 +1510,20 @@ def render_player_overview(db_df, model, player):
                 )
             else:
                 best = vals.min() if smaller else vals.max()
-                rank, top_pct = _calc_percentile_rank(player_means_df[col], player, smaller=smaller)
+                rank, top_pct = _calc_percentile_rank(
+                    player_means_df[col], player, smaller=smaller
+                )
                 d = avg - t_avg
                 good = (d < 0) if smaller else (d > 0)
                 cls = "ov-up" if good else "ov-down"
-                rank_txt = f"<span class='ov-rank'>チーム内{rank}位・上位{top_pct:.0f}%</span>" if rank is not None else ""
-                sub1 = f"{'最速' if smaller else '最高'} <b>{best:.{digits}f} {unit}</b> ／ {n}スイング"
+                rank_txt = (
+                    f"<span class='ov-rank'>チーム内{rank}位・上位{top_pct:.0f}%</span>"
+                    if rank is not None
+                    else ""
+                )
+                sub1 = (
+                    f"{'最速' if smaller else '最高'} <b>{best:.{digits}f} {unit}</b> ／ {n}スイング"
+                )
                 sub2 = (
                     f"チーム平均 {t_avg:.{digits}f} {rank_txt} "
                     f"<span class='{cls}'>{'▲' if d > 0 else '▼'} {d:+.{digits}f}</span>"
@@ -1484,8 +1576,12 @@ def render_player_overview(db_df, model, player):
                     if nb
                     else f"{'最速' if smaller else '最高'} {(vals.min() if smaller else vals.max()):.{dg}f}"
                 )
-                rank, top_pct = _calc_percentile_rank(player_means_df[name], player, smaller=smaller)
-                rank_txt = f"（上位{top_pct:.0f}%・{rank}位）" if rank is not None else ""
+                rank, top_pct = _calc_percentile_rank(
+                    player_means_df[name], player, smaller=smaller
+                )
+                rank_txt = (
+                    f"（上位{top_pct:.0f}%・{rank}位）" if rank is not None else ""
+                )
                 is_open = st.session_state["ov_open_metric"] == name
                 st.markdown(
                     f"<div class='ov-tile' {style}><div class='ov-tname'>{_esc(name)}</div>"
@@ -1498,17 +1594,18 @@ def render_player_overview(db_df, model, player):
                     st.session_state["ov_open_metric"] = None if is_open else name
                     st.rerun()
 
-        # この行の中に開かれている項目があれば、行の直下に推移グラフを展開
         open_in_row = [
             name for name in row_items if st.session_state["ov_open_metric"] == name
         ]
         if open_in_row:
             open_name = open_in_row[0]
             st.markdown(
-                f"<div class='ov-detail-box'><b>📈 { _esc(open_name) } 推移グラフ（本人 vs チーム平均）</b></div>",
+                f"<div class='ov-detail-box'><b>📈 {_esc(open_name)} 推移グラフ（本人 vs チーム平均）</b></div>",
                 unsafe_allow_html=True,
             )
-            fig_detail = _spark_measured_days(me, cur_all, open_name, color="#f59e0b", height=250)
+            fig_detail = _spark_measured_days(
+                me, cur_all, open_name, color="#f59e0b", height=250
+            )
             if fig_detail is not None:
                 st.plotly_chart(
                     fig_detail,
@@ -1529,14 +1626,18 @@ def render_player_overview(db_df, model, player):
             nb = any(k in name for k in OV_NO_BEST)
             smaller = _is_smaller_better(name)
             best = np.nan if nb else (vals.min() if smaller else vals.max())
-            rank, top_pct = _calc_percentile_rank(player_means_df[name], player, smaller=smaller)
+            rank, top_pct = _calc_percentile_rank(
+                player_means_df[name], player, smaller=smaller
+            )
             rows.append(
                 {
                     "指標": name,
                     "平均": f"{vals.mean():.{dg}f}",
                     "ベスト": "-" if nb else f"{best:.{dg}f}",
                     "チーム平均": f"{team_means[name]:.{dg}f}",
-                    "チーム内順位": f"{rank}位（上位{top_pct:.0f}%）" if rank is not None else "-",
+                    "チーム内順位": f"{rank}位（上位{top_pct:.0f}%）"
+                    if rank is not None
+                    else "-",
                     "件数": len(vals),
                 }
             )
@@ -1606,7 +1707,9 @@ else:
             options_sb = ["-- 選手を選択してください --"] + existing_players_sb
             prev_sel_sb = st.session_state.get("_sel_player")
             default_idx_sb = (
-                options_sb.index(prev_sel_sb) if prev_sel_sb in existing_players_sb else 0
+                options_sb.index(prev_sel_sb)
+                if prev_sel_sb in existing_players_sb
+                else 0
             )
             chosen_sb = st.selectbox(
                 "👤 分析する選手を選択",
