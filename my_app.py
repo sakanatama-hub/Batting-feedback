@@ -100,6 +100,21 @@ def _get_player_photo_url(player: str) -> str:
     return ""
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def _fetch_photo_data_uri(photo_url: str) -> str:
+    if not photo_url:
+        return ""
+    try:
+        resp = requests.get(photo_url, timeout=6)
+        if resp.status_code == 200 and resp.content:
+            mime = "image/jpeg" if photo_url.lower().endswith((".jpg", ".jpeg")) else "image/png"
+            b64_img = base64.b64encode(resp.content).decode()
+            return f"data:{mime};base64,{b64_img}"
+    except Exception:
+        return ""
+    return ""
+
+
 # --- モデルが学習済み(fitted)か確認するヘルパー関数 ---
 def is_model_fitted(model):
     if model is None:
@@ -747,6 +762,16 @@ HOME_CSS = """
   border-top:1px solid rgba(255,255,255,.15);font-size:.95rem}
 .hm-badge{display:inline-block;background:rgba(255,255,255,.22);border-radius:999px;
   padding:1px 10px;font-size:.75rem;margin-left:6px}
+.hm-photo-strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;
+  margin:0 0 12px;padding:10px;border-radius:14px;
+  background:linear-gradient(90deg,rgba(11,31,77,.65),rgba(20,30,48,.65));
+  border:1px solid rgba(255,255,255,.12)}
+@media (max-width:900px){.hm-photo-strip{grid-template-columns:repeat(3,minmax(0,1fr));}}
+.hm-photo-tile{background:rgba(15,23,42,.85);border-radius:10px;overflow:hidden;
+  border:1px solid rgba(255,255,255,.14);text-align:center}
+.hm-photo-tile img{width:100%;height:118px;object-fit:cover;object-position:top;display:block}
+.hm-photo-label{padding:4px 6px;font-size:.78rem;font-weight:700;color:#fff;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>
 """
 
@@ -848,7 +873,47 @@ def build_ticker(records, hot, meta, day_label):
     )
 
 
+def render_home_photo_strip(active_players):
+    """ホーム画面の最上部に、登録済み選手写真をランダムに並べて表示する。"""
+    candidates = [p for p in active_players if _get_player_photo_url(p)]
+    if not candidates:
+        candidates = list(PLAYER_PHOTOS.keys())
+    if not candidates:
+        return
+    count = min(6, len(candidates))
+    if "home_photo_strip" not in st.session_state:
+        st.session_state["home_photo_strip"] = random.sample(candidates, count)
+    else:
+        valid_saved = [p for p in st.session_state["home_photo_strip"] if _get_player_photo_url(p)]
+        if len(valid_saved) < count:
+            st.session_state["home_photo_strip"] = random.sample(candidates, count)
+
+    tiles = []
+    for p in st.session_state["home_photo_strip"][:count]:
+        uri = _fetch_photo_data_uri(_get_player_photo_url(p))
+        if not uri:
+            continue
+        tiles.append(
+            f"<div class='hm-photo-tile'>"
+            f"<img src='{uri}' alt='{_esc(p)}' />"
+            f"<div class='hm-photo-label'>{_esc(p)}</div>"
+            f"</div>"
+        )
+    if tiles:
+        st.markdown(
+            f"<div class='hm-photo-strip'>{''.join(tiles)}</div>",
+            unsafe_allow_html=True,
+        )
+
+
 def render_home_tab(db_df, model, is_admin=False):
+    st.markdown(HOME_CSS + TICKER_CSS, unsafe_allow_html=True)
+    active_players = (
+        db_df["Player Name"].dropna().unique().tolist()
+        if db_df is not None and not db_df.empty and "Player Name" in db_df.columns
+        else []
+    )
+    render_home_photo_strip(active_players)
     st.title("🏠 ホーム")
     if db_df is None or db_df.empty:
         st.info("練習データがまだ登録されていません。")
@@ -920,7 +985,6 @@ def render_home_tab(db_df, model, is_admin=False):
         f"最終データ日: {latest_day:%Y-%m-%d}（{ago_txt}） ／ "
         f"対象選手 {tidy['player'].nunique()}名 ・ {len(tidy)}スイング"
     )
-    st.markdown(HOME_CSS + TICKER_CSS, unsafe_allow_html=True)
     streaks = {}
     for label, m_ in meta.items():
         s_ = current_streak(weekly_leaders(tidy, label, m_["smaller"], int(min_sw)))
@@ -1130,8 +1194,10 @@ OV_CSS = """
 .ov-hex-white{background:#ffffff;color:#111827;border:2px solid #cbd5e1}
 .ov-photo-card{border-radius:14px;padding:12px;background:linear-gradient(135deg,#1e293b,#0f172a);
   border:1px solid rgba(255,255,255,.16);box-shadow:0 4px 14px rgba(0,0,0,.3);text-align:center}
-.ov-photo-card img{border-radius:12px;max-height:390px;width:100%;object-fit:cover;object-position:top}
-.ov-photo-cap{margin-top:8px;color:#fff;font-weight:700;font-size:1rem}
+.ov-photo-card img{border-radius:12px;height:390px;width:100%;object-fit:cover;object-position:top;display:block}
+.ov-photo-cap{margin-top:10px;color:#fff;font-weight:700;font-size:1rem}
+.ov-photo-empty{height:390px;display:flex;align-items:center;justify-content:center;
+  border-radius:12px;background:rgba(255,255,255,.06);color:#cbd5e1;font-size:.95rem}
 .ov-detail-box{border-radius:12px;padding:10px 14px;margin:4px 0 14px;
   background:rgba(36,59,85,.35);border:1px solid rgba(255,255,255,.16)}
 </style>
@@ -1347,24 +1413,16 @@ def _render_hex_radar(cur_all, metrics, player):
     with col_photo:
         photo_url = _get_player_photo_url(player)
         hand = PLAYER_HANDS.get(player, "-")
-        st.markdown("<div class='ov-photo-card'>", unsafe_allow_html=True)
-        if photo_url:
-            try:
-                resp = requests.get(photo_url, timeout=6)
-                if resp.status_code == 200 and resp.content:
-                    b64_img = base64.b64encode(resp.content).decode()
-                    st.markdown(
-                        f"<img src='data:image/png;base64,{b64_img}' alt='{_esc(player)}' />",
-                        unsafe_allow_html=True,
-                    )
-                else:
-                    st.info("選手写真を読み込めませんでした。")
-            except Exception:
-                st.info("選手写真を読み込めませんでした。")
+        uri = _fetch_photo_data_uri(photo_url) if photo_url else ""
+        if uri:
+            media_html = f"<img src='{uri}' alt='{_esc(player)}' />"
         else:
-            st.info("この選手の写真は未登録です。")
+            media_html = "<div class='ov-photo-empty'>この選手の写真は未登録です</div>"
         st.markdown(
-            f"<div class='ov-photo-cap'>{_esc(player)}（{hand}打）</div></div>",
+            f"<div class='ov-photo-card'>"
+            f"{media_html}"
+            f"<div class='ov-photo-cap'>{_esc(player)}（{hand}打）</div>"
+            f"</div>",
             unsafe_allow_html=True,
         )
 
