@@ -487,7 +487,7 @@ HOME_KPI_LABELS = ["バットスピード", "スイング時間", "打球速度"
 HOME_FIXED_TOP3 = ["バットスピード", "スイング時間", "アッパースイング度"]
 HOME_RANDOM_COUNT = 1
 UPPER_KEY = "アッパースイング度"  # 列名の先頭一致キー（的中率で順位付け）
-HOME_POPUP_RECENT_DAYS = 3  # 最終データ日がこの日数以内ならログイン時にポップ表示
+HOME_TICKER_MAX = 12  # 速報テロップに流す最大件数
 HOME_MIN_SWINGS_DEFAULT = 5  # ランキング対象になる最低スイング数
 JST = ZoneInfo("Asia/Tokyo")
 
@@ -772,29 +772,73 @@ def streak_card(label, s, meta, hot=True):
     )
 
 
-# --- ログイン時ポップアップ -------------------------------------------------
-_dialog = getattr(st, "dialog", None) or getattr(st, "experimental_dialog", None)
-if _dialog:
+# --- 速報テロップ（ニュース風に右から左へ流れる） -----------------------------
+TICKER_CSS = """
+<style>
+@keyframes hm-scroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@keyframes hm-pulse{0%,100%{opacity:1}50%{opacity:.55}}
+@keyframes hm-slide{from{opacity:0;transform:translateY(-14px)}to{opacity:1;transform:none}}
+.hm-ticker{display:flex;align-items:stretch;overflow:hidden;border-radius:10px;
+  margin:6px 0 14px;background:linear-gradient(90deg,#050d24,#0b1f4d);
+  border-top:3px solid #e11d2e;box-shadow:0 3px 14px rgba(0,0,0,.4);
+  animation:hm-slide .7s ease-out}
+.hm-ticker .hm-label{flex:none;display:flex;flex-direction:column;justify-content:center;
+  padding:6px 18px 6px 14px;background:#e11d2e;color:#fff;font-weight:900;
+  letter-spacing:.12em;font-size:1.25rem;line-height:1.1;
+  clip-path:polygon(0 0,100% 0,calc(100% - 14px) 100%,0 100%);
+  animation:hm-pulse 1.6s ease-in-out infinite}
+.hm-ticker .hm-label small{font-size:.6rem;letter-spacing:.2em;font-weight:700;opacity:.9}
+.hm-ticker .hm-viewport{flex:1;overflow:hidden;display:flex;align-items:center;
+  mask-image:linear-gradient(90deg,transparent,#000 3%,#000 97%,transparent)}
+.hm-ticker .hm-track{display:inline-flex;white-space:nowrap;
+  animation:hm-scroll var(--hm-dur,40s) linear infinite}
+.hm-ticker:hover .hm-track{animation-play-state:paused}
+.hm-ticker .hm-item{color:#fff;font-size:1.05rem;font-weight:600;padding:10px 0}
+.hm-ticker .hm-tag{display:inline-block;margin-right:8px;padding:1px 9px;border-radius:4px;
+  background:#f5c518;color:#111;font-weight:800;font-size:.85rem}
+.hm-ticker .hm-tag.team{background:#ff9800}
+.hm-ticker .hm-tag.hot{background:#ff4d4d;color:#fff}
+.hm-ticker .hm-sub2{opacity:.8;font-size:.9rem;margin-left:6px}
+.hm-ticker .hm-sep{color:#e11d2e;padding:0 26px;font-size:1.1rem}
+@media (prefers-reduced-motion:reduce){.hm-ticker .hm-track{animation:none}}
+</style>
+"""
 
-    @_dialog("🎉 今日のトピックス")
-    def show_home_dialog(cards_html):
-        st.markdown(HOME_CSS + cards_html, unsafe_allow_html=True)
-        if st.button("閉じる", use_container_width=True):
-            st.rerun()
 
-
-def fire_popup(record_cards, streak_cards):
-    """セッション中1回だけ、記録更新・連続1位をポップで表示。"""
-    if st.session_state.get("home_popup_done"):
-        return
-    st.session_state["home_popup_done"] = True
-    cards = "".join((record_cards[:6] + streak_cards[:4]))
-    if not cards:
-        return
-    if _dialog:
-        show_home_dialog(cards)
-    else:  # 古いStreamlit用フォールバック
-        st.toast("🎉 新しい記録更新があります！ホームをチェック", icon="🎉")
+def build_ticker(records, hot, meta, day_label):
+    """記録更新と連続1位を、ニュース速報風のテロップHTMLにする。"""
+    items = []
+    for r in records[:HOME_TICKER_MAX]:
+        m = meta[r["label"]]
+        tag = (
+            "<span class='hm-tag team'>🏆 チーム最高記録</span>"
+            if r["team"]
+            else "<span class='hm-tag'>自己ベスト更新</span>"
+        )
+        items.append(
+            f"<span class='hm-item'>{tag}{_short_name(r['player'])} "
+            f"【{_esc(r['label'])}】 {_fmt_val(r['new'], m['digits'], m['unit'])}"
+            f"<span class='hm-sub2'>（{_esc(day_label)} ／ これまで "
+            f"{_fmt_val(r['old'], m['digits'], m['unit'])}）</span></span>"
+        )
+    for label, s_ in hot[:5]:
+        m = meta[label]
+        items.append(
+            f"<span class='hm-item'><span class='hm-tag hot'>🔥 {s_['weeks']}週連続1位</span>"
+            f"{_short_name(s_['player'])} 【{_esc(label)}】"
+            f"<span class='hm-sub2'>（週平均 "
+            f"{_fmt_val(s_['value'], m['digits'], m['unit'])}）</span></span>"
+        )
+    if not items:
+        return ""
+    sep = "<span class='hm-sep'>◆</span>"
+    line = sep.join(items) + sep
+    dur = max(30, int(len(re.sub(r"<.*?>", "", line)) * 0.32))  # 文字数に応じた速度
+    return (
+        f"<div class='hm-ticker' style='--hm-dur:{dur}s'>"
+        f"<div class='hm-label'>速報<small>BREAKING</small></div>"
+        f"<div class='hm-viewport'><div class='hm-track'>{line}{line}</div></div></div>"
+    )
 
 
 # --- ホームタブ本体 ---------------------------------------------------------
@@ -850,7 +894,23 @@ def render_home_tab(db_df, model):
         f"最終データ日: {latest_day:%Y-%m-%d}（{ago_txt}） ／ "
         f"対象選手 {tidy['player'].nunique()}名 ・ {len(tidy)}スイング"
     )
-    st.markdown(HOME_CSS, unsafe_allow_html=True)
+    st.markdown(HOME_CSS + TICKER_CSS, unsafe_allow_html=True)
+    # ---- 速報テロップ用の集計（先に計算して最上部に流す） ----
+    streaks = {}
+    for label, m_ in meta.items():
+        s_ = current_streak(weekly_leaders(tidy, label, m_["smaller"], int(min_sw)))
+        if s_:
+            streaks[label] = s_
+    hot = [(l, s_) for l, s_ in streaks.items() if s_["weeks"] >= 2]
+    hot.sort(key=lambda x: -x[1]["weeks"])
+    hot_cards = [streak_card(l, s_, meta, True) for l, s_ in hot]
+    latest_recs = find_records(tidy, meta, latest_day)
+    days_ago = (today_jst - latest_day.date()).days
+    day_label = "本日" if days_ago <= 0 else f"{latest_day:%m/%d}"
+    ticker_html = build_ticker(latest_recs, hot, meta, day_label)
+    if ticker_html:
+        st.markdown(ticker_html, unsafe_allow_html=True)
+
 
     # ---- ① チームの数値 ----
     st.subheader("🧢 チームの数値")
@@ -872,52 +932,7 @@ def render_home_tab(db_df, model):
                 delta_color="inverse" if m["smaller"] else "normal",
             )
 
-    # ---- ② 記録更新トピックス ----
-    st.subheader("🔔 記録更新トピックス")
-    days_avail = sorted(tidy["Day"].dt.date.unique(), reverse=True)
-    target_day = pd.Timestamp(days_avail[0])
-    if len(days_avail) > 1:
-        pick = st.selectbox(
-            "日付を選ぶ（初期値は最新日）",
-            days_avail[:14],
-            format_func=lambda d: f"{d:%Y-%m-%d}",
-            key="home_day",
-        )
-        target_day = pd.Timestamp(pick)
-    recs = find_records(tidy, meta, target_day)
-    rec_cards = [record_card(r, meta) for r in recs]
-    if rec_cards:
-        st.markdown("".join(rec_cards[:10]), unsafe_allow_html=True)
-        if len(rec_cards) > 10:
-            with st.expander(f"他 {len(rec_cards) - 10} 件の更新を見る"):
-                st.markdown("".join(rec_cards[10:]), unsafe_allow_html=True)
-    else:
-        st.info(f"{target_day:%Y-%m-%d} に自己ベストを更新した選手はいませんでした。")
-
-    # ---- ③ 連続1位 ----
-    st.subheader("👑 今週の1位 ／ 連続1位")
-    st.caption("週（月曜始まり）ごとの平均で1位を判定。データのある週だけを数えます。")
-    streaks = {}
-    for label, m in meta.items():
-        s = current_streak(weekly_leaders(tidy, label, m["smaller"], int(min_sw)))
-        if s:
-            streaks[label] = s
-    hot = [(l, s) for l, s in streaks.items() if s["weeks"] >= 2]
-    hot.sort(key=lambda x: -x[1]["weeks"])
-    hot_cards = [streak_card(l, s, meta, True) for l, s in hot]
-    if hot_cards:
-        st.markdown("".join(hot_cards), unsafe_allow_html=True)
-    rest = [(l, s) for l, s in streaks.items() if s["weeks"] < 2]
-    if rest:
-        with st.expander("その他の指標の現在の1位", expanded=not hot_cards):
-            st.markdown(
-                "".join(streak_card(l, s, meta, False) for l, s in rest),
-                unsafe_allow_html=True,
-            )
-    if not streaks:
-        st.info("週ごとの1位を判定できるデータがまだ足りません（2名以上が基準スイング数を満たした週が必要です）。")
-
-    # ---- ④ ランキング TOP3 ----
+    # ---- ② ランキング TOP3 ----
     st.subheader("🏅 チームランキング TOP3")
     st.caption(f"集計期間: {period}（平均で順位付け・{int(min_sw)}スイング以上）。右端は更新するたびに入れ替わるランダム指標です。")
     fixed = [l for l in HOME_FIXED_TOP3 if l in meta or (l == UPPER_KEY and "_upper" in tidy.columns)]
@@ -969,6 +984,43 @@ def render_home_tab(db_df, model):
                 show[c] = show[c].map(lambda v: _fmt_val(v, m["digits"]))
             st.dataframe(show, hide_index=True, use_container_width=True)
 
+    # ---- ③ 記録更新トピックス ----
+    st.subheader("🔔 記録更新トピックス")
+    days_avail = sorted(tidy["Day"].dt.date.unique(), reverse=True)
+    target_day = pd.Timestamp(days_avail[0])
+    if len(days_avail) > 1:
+        pick = st.selectbox(
+            "日付を選ぶ（初期値は最新日）",
+            days_avail[:14],
+            format_func=lambda d: f"{d:%Y-%m-%d}",
+            key="home_day",
+        )
+        target_day = pd.Timestamp(pick)
+    recs = find_records(tidy, meta, target_day)
+    rec_cards = [record_card(r, meta) for r in recs]
+    if rec_cards:
+        st.markdown("".join(rec_cards[:10]), unsafe_allow_html=True)
+        if len(rec_cards) > 10:
+            with st.expander(f"他 {len(rec_cards) - 10} 件の更新を見る"):
+                st.markdown("".join(rec_cards[10:]), unsafe_allow_html=True)
+    else:
+        st.info(f"{target_day:%Y-%m-%d} に自己ベストを更新した選手はいませんでした。")
+
+    # ---- ④ 連続1位 ----
+    st.subheader("👑 今週の1位 ／ 連続1位")
+    st.caption("週（月曜始まり）ごとの平均で1位を判定。データのある週だけを数えます。")
+    if hot_cards:
+        st.markdown("".join(hot_cards), unsafe_allow_html=True)
+    rest = [(l, s) for l, s in streaks.items() if s["weeks"] < 2]
+    if rest:
+        with st.expander("その他の指標の現在の1位", expanded=not hot_cards):
+            st.markdown(
+                "".join(streak_card(l, s, meta, False) for l, s in rest),
+                unsafe_allow_html=True,
+            )
+    if not streaks:
+        st.info("週ごとの1位を判定できるデータがまだ足りません（2名以上が基準スイング数を満たした週が必要です）。")
+
     # ---- ⑤ チーム推移 ----
     st.subheader(f"📈 チームの週別推移（{rank_label}）")
     wk = (
@@ -1011,16 +1063,6 @@ def render_home_tab(db_df, model):
             legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
         )
         st.plotly_chart(fig_t, use_container_width=True)
-
-    # ---- ログイン時ポップ（最終データ日が直近のときだけ／1セッション1回） ----
-    if days_ago <= HOME_POPUP_RECENT_DAYS:
-        latest_recs = find_records(tidy, meta, latest_day)
-        fire_popup(
-            [record_card(r, meta) for r in latest_recs],
-            hot_cards,
-        )
-    else:
-        st.session_state["home_popup_done"] = True
 
 # --- アプリケーション本体 ---
 st.set_page_config(
