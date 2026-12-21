@@ -466,6 +466,7 @@ def sort_players_by_number(player_list):
 #   ※ 既存タブ(個人分析・比較分析・データ登録・試合分析)は一切変更しません
 # =========================================================
 import html as _html
+import random
 from zoneinfo import ZoneInfo
 
 # --- ホームで扱う指標の定義 -------------------------------------------------
@@ -482,6 +483,10 @@ HOME_METRICS = [
     ("体の回転によるバットの加速の大きさ", "回転によるバット加速", False, 1, ""),
 ]
 HOME_KPI_LABELS = ["バットスピード", "スイング時間", "打球速度", "xwOBA"]  # 最上段に出す4つ
+# ランキングTOP3: 常に出す3指標 + 毎回ランダムに選ぶ指標の数
+HOME_FIXED_TOP3 = ["バットスピード", "スイング時間", "アッパースイング度"]
+HOME_RANDOM_COUNT = 1
+UPPER_KEY = "アッパースイング度"  # 列名の先頭一致キー（的中率で順位付け）
 HOME_POPUP_RECENT_DAYS = 3  # 最終データ日がこの日数以内ならログイン時にポップ表示
 HOME_MIN_SWINGS_DEFAULT = 5  # ランキング対象になる最低スイング数
 JST = ZoneInfo("Asia/Tokyo")
@@ -555,10 +560,39 @@ def prepare_home_data(df, _model):
             continue
         tidy[label] = vals
         meta[label] = dict(smaller=smaller, digits=digits, unit=unit)
+    up_col = _resolve_col(d.columns, UPPER_KEY)
+    if up_col is not None:
+        tidy["_upper"] = _to_num(d[up_col])
+        tidy["_zoneY"] = (
+            pd.to_numeric(d["StrikeZoneY"], errors="coerce")
+            if "StrikeZoneY" in d.columns
+            else np.nan
+        )
     tidy = tidy.dropna(subset=["Day"])
     tidy = tidy[tidy["player"].notna() & (tidy["player"] != "nan")].copy()
     tidy["Week"] = tidy["Day"] - pd.to_timedelta(tidy["Day"].dt.weekday, unit="D")
     return tidy, meta
+
+
+# --- サイドバーメニュー（☰ボタン）の見た目 ---
+NAV_CSS = """
+<style>
+/* 閉じているとき: 左上に常に表示される ☰ ボタン */
+[data-testid="stSidebarCollapsedControl"] button,
+[data-testid="stExpandSidebarButton"]{
+  background:#0b3d91 !important;border-radius:10px !important;
+  width:44px;height:44px;box-shadow:0 2px 8px rgba(0,0,0,.35);}
+[data-testid="stSidebarCollapsedControl"] button *,
+[data-testid="stExpandSidebarButton"] *{display:none !important;}
+[data-testid="stSidebarCollapsedControl"] button::after,
+[data-testid="stExpandSidebarButton"]::after{
+  content:"☰";color:#fff;font-size:26px;line-height:44px;display:block;text-align:center;}
+/* メニュー項目を大きく */
+section[data-testid="stSidebar"] div[role="radiogroup"] label{
+  padding:10px 8px;border-radius:10px;font-size:1.05rem;}
+section[data-testid="stSidebar"] div[role="radiogroup"] label:hover{background:rgba(120,160,255,.15);}
+</style>
+"""
 
 
 # --- 集計ロジック -----------------------------------------------------------
@@ -595,8 +629,8 @@ def find_records(tidy, meta, target_day):
                 continue
             pb = p[player]
             improved = val < pb if m["smaller"] else val > pb
-            if not improved:
-                continue
+            if not improved or round(val, m["digits"]) == round(pb, m["digits"]):
+                continue  # 表示上は同じ値になる更新は出さない
             team_rec = val < team_prev if m["smaller"] else val > team_prev
             gain = abs(val - pb) / abs(pb) if pb else 0
             out.append(
@@ -611,6 +645,45 @@ def find_records(tidy, meta, target_day):
             )
     out.sort(key=lambda r: (not r["team"], -r["gain"]))
     return out
+
+
+def upper_hit_series(df):
+    """アッパースイング度が理想範囲（高め3-10 / 中8-15 / 低め10-20）に入ったら1。比較分析タブと同じ基準。"""
+    v, y = df["_upper"], df["_zoneY"]
+    lo = np.where(y > SZ_Y_TH2, 3.0, np.where(y > SZ_Y_TH1, 8.0, 10.0))
+    hi = np.where(y > SZ_Y_TH2, 10.0, np.where(y > SZ_Y_TH1, 15.0, 20.0))
+    hit = ((v >= lo) & (v <= hi)).astype(float)
+    return hit.where(v.notna() & y.notna())
+
+
+def top3_for(cur, label, meta, min_swings):
+    """(順位付き [(選手, 表示値)], サブタイトル) を返す。"""
+    if label == UPPER_KEY:
+        if "_upper" not in cur.columns:
+            return [], ""
+        tmp = cur.assign(hit=upper_hit_series(cur)).dropna(subset=["hit"])
+        g = tmp.groupby("player")["hit"].agg(["mean", "count"])
+        g = g[g["count"] >= min_swings].sort_values("mean", ascending=False).head(3)
+        return [(p, f"{v * 100:.1f}%") for p, v in g["mean"].items()], "理想範囲への的中率"
+    m = meta[label]
+    t = player_table(cur, label, m["smaller"], min_swings)
+    t = t.sort_values("平均", ascending=m["smaller"]).head(3)
+    rows = [(r["player"], _fmt_val(r["平均"], m["digits"], m["unit"])) for _, r in t.iterrows()]
+    return rows, "平均" + ("（小さいほど上位）" if m["smaller"] else "")
+
+
+def top3_card(title, sub, rows, random_badge=False):
+    medals = ["🥇", "🥈", "🥉"]
+    badge = "<span class='hm-badge'>🎲 今日の注目指標</span>" if random_badge else ""
+    body = "".join(
+        f"<div class='hm-row'><span>{medals[i]} {_short_name(p)}</span>"
+        f"<b>{_esc(v)}</b></div>"
+        for i, (p, v) in enumerate(rows)
+    ) or "<div class='hm-sub'>対象データがありません</div>"
+    return (
+        f"<div class='hm-card hm-top'><div class='hm-title'>{_esc(title)}{badge}</div>"
+        f"<div class='hm-sub' style='margin-bottom:6px'>{_esc(sub)}</div>{body}</div>"
+    )
 
 
 def weekly_leaders(tidy, label, smaller, min_swings):
@@ -657,6 +730,10 @@ HOME_CSS = """
 .hm-team{background:linear-gradient(135deg,#f5a623,#d35400)}
 .hm-streak{background:linear-gradient(135deg,#e74c3c,#8e1b10)}
 .hm-king{background:linear-gradient(135deg,#2c3e50,#1b2631)}
+.hm-top{background:linear-gradient(135deg,#243b55,#141e30)}
+.hm-top .hm-title{font-size:1rem;font-weight:700;opacity:1}
+.hm-row{display:flex;justify-content:space-between;gap:8px;padding:5px 0;
+  border-top:1px solid rgba(255,255,255,.15);font-size:.95rem}
 .hm-badge{display:inline-block;background:rgba(255,255,255,.22);border-radius:999px;
   padding:1px 10px;font-size:.75rem;margin-left:6px}
 </style>
@@ -840,42 +917,57 @@ def render_home_tab(db_df, model):
     if not streaks:
         st.info("週ごとの1位を判定できるデータがまだ足りません（2名以上が基準スイング数を満たした週が必要です）。")
 
-    # ---- ④ ランキング ----
-    st.subheader("🏅 チームランキング")
-    r1, r2 = st.columns([3, 2])
-    with r1:
-        rank_label = st.selectbox("指標", list(meta), key="home_rank_metric")
-    with r2:
-        rank_mode = st.radio("順位の基準", ["平均", "ベスト"], horizontal=True, key="home_rank_mode")
-    m = meta[rank_label]
-    tbl = player_table(cur, rank_label, m["smaller"], int(min_sw))
-    if tbl.empty:
-        st.info("この期間に基準スイング数を満たす選手がいません。")
-    else:
-        tbl = tbl.sort_values(rank_mode, ascending=m["smaller"]).reset_index(drop=True)
-        tbl.insert(0, "順位", range(1, len(tbl) + 1))
-        medals = {1: "🥇", 2: "🥈", 3: "🥉"}
-        top = tbl.head(10).iloc[::-1]
-        fig = go.Figure(
-            go.Bar(
-                x=top[rank_mode],
-                y=[f"{medals.get(r, '')} {p}" for r, p in zip(top["順位"], top["player"])],
-                orientation="h",
-                marker_color=["#f5a623" if r == 1 else "#4a90d9" for r in top["順位"]],
-                text=[_fmt_val(v, m["digits"]) for v in top[rank_mode]],
-                textposition="outside",
+    # ---- ④ ランキング TOP3 ----
+    st.subheader("🏅 チームランキング TOP3")
+    st.caption(f"集計期間: {period}（平均で順位付け・{int(min_sw)}スイング以上）。右端は更新するたびに入れ替わるランダム指標です。")
+    fixed = [l for l in HOME_FIXED_TOP3 if l in meta or (l == UPPER_KEY and "_upper" in tidy.columns)]
+    pool = [l for l in meta if l not in HOME_FIXED_TOP3]
+    if "home_random_labels" not in st.session_state:  # ページ更新(新セッション)ごとに抽選
+        st.session_state["home_random_labels"] = random.sample(
+            pool, min(HOME_RANDOM_COUNT, len(pool))
+        )
+    rand = [l for l in st.session_state["home_random_labels"] if l in meta]
+    tcols = st.columns(max(1, len(fixed) + len(rand)))
+    for col, label in zip(tcols, fixed + rand):
+        rows, sub = top3_for(cur, label, meta, int(min_sw))
+        with col:
+            st.markdown(top3_card(label, sub, rows, label in rand), unsafe_allow_html=True)
+
+    with st.expander("📋 全選手のランキング（指標を選んで見る）"):
+        r1, r2 = st.columns([3, 2])
+        with r1:
+            rank_label = st.selectbox("指標", list(meta), key="home_rank_metric")
+        with r2:
+            rank_mode = st.radio("順位の基準", ["平均", "ベスト"], horizontal=True, key="home_rank_mode")
+        m = meta[rank_label]
+        tbl = player_table(cur, rank_label, m["smaller"], int(min_sw))
+        if tbl.empty:
+            st.info("この期間に基準スイング数を満たす選手がいません。")
+        else:
+            tbl = tbl.sort_values(rank_mode, ascending=m["smaller"]).reset_index(drop=True)
+            tbl.insert(0, "順位", range(1, len(tbl) + 1))
+            medals = {1: "🥇", 2: "🥈", 3: "🥉"}
+            top = tbl.head(10).iloc[::-1]
+            fig = go.Figure(
+                go.Bar(
+                    x=top[rank_mode],
+                    y=[f"{medals.get(r, '')} {p}" for r, p in zip(top["順位"], top["player"])],
+                    orientation="h",
+                    marker_color=["#f5a623" if r == 1 else "#4a90d9" for r in top["順位"]],
+                    text=[_fmt_val(v, m["digits"]) for v in top[rank_mode]],
+                    textposition="outside",
+                )
             )
-        )
-        fig.update_layout(
-            height=max(280, 38 * len(top) + 60),
-            margin=dict(l=10, r=40, t=10, b=10),
-            xaxis=dict(showgrid=False, rangemode="tozero"),
-        )
-        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-        show = tbl.rename(columns={"player": "選手"})
-        for c in ["平均", "ベスト"]:
-            show[c] = show[c].map(lambda v: _fmt_val(v, m["digits"]))
-        st.dataframe(show, hide_index=True, use_container_width=True)
+            fig.update_layout(
+                height=max(280, 38 * len(top) + 60),
+                margin=dict(l=10, r=40, t=10, b=10),
+                xaxis=dict(showgrid=False, rangemode="tozero"),
+            )
+            st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+            show = tbl.rename(columns={"player": "選手"})
+            for c in ["平均", "ベスト"]:
+                show[c] = show[c].map(lambda v: _fmt_val(v, m["digits"]))
+            st.dataframe(show, hide_index=True, use_container_width=True)
 
     # ---- ⑤ チーム推移 ----
     st.subheader(f"📈 チームの週別推移（{rank_label}）")
@@ -931,7 +1023,9 @@ def render_home_tab(db_df, model):
         st.session_state["home_popup_done"] = True
 
 # --- アプリケーション本体 ---
-st.set_page_config(page_title="TOYOTA BASEBALL", layout="wide")
+st.set_page_config(
+    page_title="TOYOTA BASEBALL", layout="wide", initial_sidebar_state="collapsed"
+)
 if "ok" not in st.session_state:
   st.session_state["ok"] = False
 if "password" not in st.session_state:
@@ -966,18 +1060,20 @@ else:
       if player_col_game in db_game.columns:
         db_game = db_game[db_game[player_col_game].isin(target_players)]
   db_df = db_practice.copy() if not db_practice.empty else pd.DataFrame()
-  tab_home, tab1, tab2, tab3, tab4 = st.tabs(
-      ["🏠 ホーム", "👤 個人分析", "⚔️ 比較分析", "📝 データ登録", "🏟️ 試合分析"]
-  )
+  PAGES = ["🏠 ホーム", "👤 個人分析", "⚔️ 比較分析", "📝 データ登録", "🏟️ 試合分析"]
+  st.markdown(NAV_CSS, unsafe_allow_html=True)
+  with st.sidebar:
+    st.markdown("### ⚾️ TOYOTA BASEBALL")
+    page = st.radio("メニュー", PAGES, key="nav_page", label_visibility="collapsed")
   # ---------------------------------------------------------
   # タブ0：ホーム（ログイン直後に最初に表示されるタブ）
   # ---------------------------------------------------------
-  with tab_home:
+  if page == PAGES[0]:
     render_home_tab(db_df, knn_model)
   # ---------------------------------------------------------
   # タブ1：個人分析
   # ---------------------------------------------------------
-  with tab1:
+  if page == PAGES[1]:
     st.title("🔵 個人別打撃分析")
     if not db_df.empty:
       player_col = (
@@ -1620,7 +1716,7 @@ else:
   # ---------------------------------------------------------
   # タブ2：比較分析
   # ---------------------------------------------------------
-  with tab2:
+  if page == PAGES[2]:
     st.title("⚔️ 選手間比較分析")
     if not db_df.empty:
       player_col = (
@@ -1878,7 +1974,7 @@ else:
   # ---------------------------------------------------------
   # タブ3：データ登録
   # ---------------------------------------------------------
-  with tab3:
+  if page == PAGES[3]:
     st.title("📝 データ登録")
     sub_tab_practice, sub_tab_game = st.tabs(
         ["🏋️ 練習データ登録", "🏟️ 試合データ登録"]
@@ -2016,7 +2112,7 @@ else:
   # ---------------------------------------------------------
   # タブ4：試合分析
   # ---------------------------------------------------------
-  with tab4:
+  if page == PAGES[4]:
     st.title("🏟️ 試合分析")
     if not db_game.empty:
       game_player_col = (
