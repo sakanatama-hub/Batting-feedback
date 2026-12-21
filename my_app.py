@@ -461,6 +461,475 @@ def sort_players_by_number(player_list):
   return sorted(player_list, key=extract_num)
 
 
+# =========================================================
+# 🏠 ホームタブ（チーム概況 / 記録更新 / 連続1位 / ランキング）
+#   ※ 既存タブ(個人分析・比較分析・データ登録・試合分析)は一切変更しません
+# =========================================================
+import html as _html
+from zoneinfo import ZoneInfo
+
+# --- ホームで扱う指標の定義 -------------------------------------------------
+# (列名の先頭一致キー, 表示名, 小さいほど良い?, 小数桁数, 単位)
+# 列名が違う場合はここの「キー」を直すだけで対応できます。
+HOME_METRICS = [
+    ("バットスピード", "バットスピード", False, 1, "km/h"),
+    ("スイング時間", "スイング時間", True, 3, "秒"),
+    ("打球速度", "打球速度", False, 1, "km/h"),
+    ("xwOBA", "xwOBA", False, 3, ""),
+    ("xBA", "xBA", False, 3, ""),
+    ("飛距離", "飛距離", False, 1, ""),
+    ("パワー", "パワー", False, 2, ""),
+    ("体の回転によるバットの加速の大きさ", "回転によるバット加速", False, 1, ""),
+]
+HOME_KPI_LABELS = ["バットスピード", "スイング時間", "打球速度", "xwOBA"]  # 最上段に出す4つ
+HOME_POPUP_RECENT_DAYS = 3  # 最終データ日がこの日数以内ならログイン時にポップ表示
+HOME_MIN_SWINGS_DEFAULT = 5  # ランキング対象になる最低スイング数
+JST = ZoneInfo("Asia/Tokyo")
+
+
+def _fmt_val(v, digits, unit=""):
+    if v is None or pd.isna(v):
+        return "-"
+    return f"{v:.{digits}f}{(' ' + unit) if unit else ''}"
+
+
+def _esc(s):
+    return _html.escape(str(s))
+
+
+def _short_name(player):
+    """'#7 西村 友哉' → そのまま。長い場合の保険。"""
+    return _esc(player)
+
+
+def _resolve_col(columns, key):
+    cols = [str(c) for c in columns]
+    for c in cols:
+        if c.startswith(key):
+            return c
+    for c in cols:
+        if key in c:
+            return c
+    return None
+
+
+def _to_num(series):
+    return pd.to_numeric(
+        series.astype(str)
+        .str.replace("km/h", "", case=False)
+        .str.replace("kmh", "", case=False)
+        .str.replace("°", "")
+        .str.strip(),
+        errors="coerce",
+    )
+
+
+# --- データ整形（重い処理なのでキャッシュ） ---------------------------------
+@st.cache_data(show_spinner=False)
+def prepare_home_data(df, _model):
+    """練習データを「選手×日付×指標」の数値DFに整形する。xwOBA/xBAもここで計算。"""
+    if df is None or df.empty:
+        return pd.DataFrame(), {}
+    d = calculate_xwoba_xba_df(df.copy(), _model)
+    player_col = "Player Name" if "Player Name" in d.columns else d.columns[-1]
+    cond_col = (
+        "スイング条件"
+        if "スイング条件" in d.columns
+        else ("スイング条件_str" if "スイング条件_str" in d.columns else None)
+    )
+    day = pd.to_datetime(
+        d["DateTime"].astype(str).str.extract(r"(\d{4}-\d{2}-\d{2})")[0],
+        errors="coerce",
+    )
+    tidy = pd.DataFrame({"player": d[player_col].astype(str), "Day": day})
+    tidy["cond"] = (
+        d[cond_col].fillna("未設定").astype(str).str.strip() if cond_col else "未設定"
+    )
+    meta = {}
+    for key, label, smaller, digits, unit in HOME_METRICS:
+        col = _resolve_col(d.columns, key)
+        if col is None:
+            continue
+        vals = _to_num(d[col])
+        if vals.dropna().empty:
+            continue
+        tidy[label] = vals
+        meta[label] = dict(smaller=smaller, digits=digits, unit=unit)
+    tidy = tidy.dropna(subset=["Day"])
+    tidy = tidy[tidy["player"].notna() & (tidy["player"] != "nan")].copy()
+    tidy["Week"] = tidy["Day"] - pd.to_timedelta(tidy["Day"].dt.weekday, unit="D")
+    return tidy, meta
+
+
+# --- 集計ロジック -----------------------------------------------------------
+def team_value(tidy, label, min_swings=1):
+    """チーム値 = 選手ごとの平均の平均（スイング数の多い人に偏らない）"""
+    g = tidy.dropna(subset=[label]).groupby("player")[label].agg(["mean", "count"])
+    g = g[g["count"] >= min_swings]
+    return g["mean"].mean() if not g.empty else np.nan
+
+
+def player_table(tidy, label, smaller, min_swings):
+    g = tidy.dropna(subset=[label]).groupby("player")[label].agg(
+        平均="mean", ベスト=("min" if smaller else "max"), スイング数="count"
+    )
+    return g[g["スイング数"] >= min_swings].reset_index()
+
+
+def find_records(tidy, meta, target_day):
+    """target_day に自己ベストを更新した選手を探す。チーム内最高なら team=True。"""
+    today = tidy[tidy["Day"] == target_day]
+    prev = tidy[tidy["Day"] < target_day]
+    out = []
+    if today.empty or prev.empty:
+        return out
+    for label, m in meta.items():
+        agg = "min" if m["smaller"] else "max"
+        t = today.groupby("player")[label].agg(agg).dropna()
+        p = prev.groupby("player")[label].agg(agg).dropna()
+        if t.empty or p.empty:
+            continue
+        team_prev = p.min() if m["smaller"] else p.max()
+        for player, val in t.items():
+            if player not in p.index:
+                continue
+            pb = p[player]
+            improved = val < pb if m["smaller"] else val > pb
+            if not improved:
+                continue
+            team_rec = val < team_prev if m["smaller"] else val > team_prev
+            gain = abs(val - pb) / abs(pb) if pb else 0
+            out.append(
+                dict(
+                    player=player,
+                    label=label,
+                    new=val,
+                    old=pb,
+                    team=bool(team_rec),
+                    gain=gain,
+                )
+            )
+    out.sort(key=lambda r: (not r["team"], -r["gain"]))
+    return out
+
+
+def weekly_leaders(tidy, label, smaller, min_swings):
+    """週ごとの1位（週平均）。2人以上が基準を満たした週のみ対象。"""
+    w = (
+        tidy.dropna(subset=[label])
+        .groupby(["Week", "player"])[label]
+        .agg(["mean", "count"])
+        .reset_index()
+    )
+    w = w[w["count"] >= min_swings]
+    leaders = []
+    for week, grp in w.groupby("Week"):
+        if len(grp) < 2:
+            continue
+        row = grp.loc[grp["mean"].idxmin() if smaller else grp["mean"].idxmax()]
+        leaders.append((week, row["player"], row["mean"]))
+    leaders.sort(key=lambda x: x[0])
+    return leaders
+
+
+def current_streak(leaders):
+    if not leaders:
+        return None
+    last_player = leaders[-1][1]
+    n = 0
+    for _, pl, _ in reversed(leaders):
+        if pl == last_player:
+            n += 1
+        else:
+            break
+    return dict(player=last_player, weeks=n, week=leaders[-1][0], value=leaders[-1][2])
+
+
+# --- 見た目（カードHTML） ---------------------------------------------------
+HOME_CSS = """
+<style>
+.hm-card{border-radius:14px;padding:14px 18px;margin:8px 0;color:#fff;
+  box-shadow:0 2px 8px rgba(0,0,0,.25);line-height:1.5}
+.hm-card .hm-title{font-size:.8rem;opacity:.9;letter-spacing:.04em}
+.hm-card .hm-main{font-size:1.15rem;font-weight:700}
+.hm-card .hm-sub{font-size:.85rem;opacity:.92}
+.hm-rec{background:linear-gradient(135deg,#1f6feb,#0b3d91)}
+.hm-team{background:linear-gradient(135deg,#f5a623,#d35400)}
+.hm-streak{background:linear-gradient(135deg,#e74c3c,#8e1b10)}
+.hm-king{background:linear-gradient(135deg,#2c3e50,#1b2631)}
+.hm-badge{display:inline-block;background:rgba(255,255,255,.22);border-radius:999px;
+  padding:1px 10px;font-size:.75rem;margin-left:6px}
+</style>
+"""
+
+
+def record_card(r, meta):
+    m = meta[r["label"]]
+    arrow = "▼" if m["smaller"] else "▲"
+    cls = "hm-team" if r["team"] else "hm-rec"
+    badge = "<span class='hm-badge'>🏆 チーム最高記録</span>" if r["team"] else ""
+    return (
+        f"<div class='hm-card {cls}'>"
+        f"<div class='hm-title'>自己ベスト更新{badge}</div>"
+        f"<div class='hm-main'>{_short_name(r['player'])} が "
+        f"「{_esc(r['label'])}」を更新しました！</div>"
+        f"<div class='hm-sub'>{_fmt_val(r['new'], m['digits'], m['unit'])} "
+        f"（これまで {_fmt_val(r['old'], m['digits'], m['unit'])} {arrow}）</div>"
+        f"</div>"
+    )
+
+
+def streak_card(label, s, meta, hot=True):
+    m = meta[label]
+    cls = "hm-streak" if hot else "hm-king"
+    head = (
+        f"🔥 {s['weeks']}週連続 1位！" if s["weeks"] >= 2 else "👑 今週の1位"
+    )
+    return (
+        f"<div class='hm-card {cls}'>"
+        f"<div class='hm-title'>{_esc(label)}</div>"
+        f"<div class='hm-main'>{_short_name(s['player'])}</div>"
+        f"<div class='hm-sub'>{head}　週平均 "
+        f"{_fmt_val(s['value'], m['digits'], m['unit'])}</div>"
+        f"</div>"
+    )
+
+
+# --- ログイン時ポップアップ -------------------------------------------------
+_dialog = getattr(st, "dialog", None) or getattr(st, "experimental_dialog", None)
+if _dialog:
+
+    @_dialog("🎉 今日のトピックス")
+    def show_home_dialog(cards_html):
+        st.markdown(HOME_CSS + cards_html, unsafe_allow_html=True)
+        if st.button("閉じる", use_container_width=True):
+            st.rerun()
+
+
+def fire_popup(record_cards, streak_cards):
+    """セッション中1回だけ、記録更新・連続1位をポップで表示。"""
+    if st.session_state.get("home_popup_done"):
+        return
+    st.session_state["home_popup_done"] = True
+    cards = "".join((record_cards[:6] + streak_cards[:4]))
+    if not cards:
+        return
+    if _dialog:
+        show_home_dialog(cards)
+    else:  # 古いStreamlit用フォールバック
+        st.toast("🎉 新しい記録更新があります！ホームをチェック", icon="🎉")
+
+
+# --- ホームタブ本体 ---------------------------------------------------------
+def render_home_tab(db_df, model):
+    st.title("🏠 ホーム")
+    if db_df is None or db_df.empty:
+        st.info("練習データがまだ登録されていません。")
+        return
+    tidy_all, meta = prepare_home_data(db_df, model)
+    if tidy_all.empty or not meta:
+        st.info("集計できる指標データがありません。")
+        return
+
+    latest_day = tidy_all["Day"].max()
+    today_jst = datetime.datetime.now(JST).date()
+    days_ago = (today_jst - latest_day.date()).days
+    ago_txt = "本日" if days_ago <= 0 else f"{days_ago}日前"
+
+    # ---- コントロール ----
+    c1, c2, c3 = st.columns([2, 3, 2])
+    with c1:
+        period = st.selectbox(
+            "📅 集計期間", ["直近7日", "直近30日", "全期間"], index=1, key="home_period"
+        )
+    with c2:
+        conds = sorted(tidy_all["cond"].unique().tolist())
+        sel_conds = st.multiselect("打撃条件", conds, default=conds, key="home_conds")
+    with c3:
+        min_sw = st.number_input(
+            "ランキング最低スイング数",
+            min_value=1,
+            max_value=100,
+            value=HOME_MIN_SWINGS_DEFAULT,
+            key="home_minsw",
+        )
+    tidy = tidy_all[tidy_all["cond"].isin(sel_conds)]
+    if tidy.empty:
+        st.warning("条件に一致するデータがありません。")
+        return
+    latest_day = tidy["Day"].max()
+
+    n_days = {"直近7日": 7, "直近30日": 30, "全期間": None}[period]
+    if n_days:
+        cur = tidy[tidy["Day"] > latest_day - pd.Timedelta(days=n_days)]
+        prv = tidy[
+            (tidy["Day"] > latest_day - pd.Timedelta(days=2 * n_days))
+            & (tidy["Day"] <= latest_day - pd.Timedelta(days=n_days))
+        ]
+    else:
+        cur, prv = tidy, tidy.iloc[0:0]
+
+    st.caption(
+        f"最終データ日: {latest_day:%Y-%m-%d}（{ago_txt}） ／ "
+        f"対象選手 {tidy['player'].nunique()}名 ・ {len(tidy)}スイング"
+    )
+    st.markdown(HOME_CSS, unsafe_allow_html=True)
+
+    # ---- ① チームの数値 ----
+    st.subheader("🧢 チームの数値")
+    st.caption("チーム値＝選手ごとの平均の平均。矢印は直前の同じ長さの期間との比較です。")
+    kpi_labels = [l for l in HOME_KPI_LABELS if l in meta] or list(meta)[:4]
+    cols = st.columns(len(kpi_labels))
+    for col, label in zip(cols, kpi_labels):
+        m = meta[label]
+        now_v = team_value(cur, label)
+        old_v = team_value(prv, label) if not prv.empty else np.nan
+        delta = None
+        if pd.notna(now_v) and pd.notna(old_v):
+            delta = f"{now_v - old_v:+.{m['digits']}f}"
+        with col:
+            st.metric(
+                f"{label}（チーム平均）",
+                _fmt_val(now_v, m["digits"], m["unit"]),
+                delta=delta,
+                delta_color="inverse" if m["smaller"] else "normal",
+            )
+
+    # ---- ② 記録更新トピックス ----
+    st.subheader("🔔 記録更新トピックス")
+    days_avail = sorted(tidy["Day"].dt.date.unique(), reverse=True)
+    target_day = pd.Timestamp(days_avail[0])
+    if len(days_avail) > 1:
+        pick = st.selectbox(
+            "日付を選ぶ（初期値は最新日）",
+            days_avail[:14],
+            format_func=lambda d: f"{d:%Y-%m-%d}",
+            key="home_day",
+        )
+        target_day = pd.Timestamp(pick)
+    recs = find_records(tidy, meta, target_day)
+    rec_cards = [record_card(r, meta) for r in recs]
+    if rec_cards:
+        st.markdown("".join(rec_cards[:10]), unsafe_allow_html=True)
+        if len(rec_cards) > 10:
+            with st.expander(f"他 {len(rec_cards) - 10} 件の更新を見る"):
+                st.markdown("".join(rec_cards[10:]), unsafe_allow_html=True)
+    else:
+        st.info(f"{target_day:%Y-%m-%d} に自己ベストを更新した選手はいませんでした。")
+
+    # ---- ③ 連続1位 ----
+    st.subheader("👑 今週の1位 ／ 連続1位")
+    st.caption("週（月曜始まり）ごとの平均で1位を判定。データのある週だけを数えます。")
+    streaks = {}
+    for label, m in meta.items():
+        s = current_streak(weekly_leaders(tidy, label, m["smaller"], int(min_sw)))
+        if s:
+            streaks[label] = s
+    hot = [(l, s) for l, s in streaks.items() if s["weeks"] >= 2]
+    hot.sort(key=lambda x: -x[1]["weeks"])
+    hot_cards = [streak_card(l, s, meta, True) for l, s in hot]
+    if hot_cards:
+        st.markdown("".join(hot_cards), unsafe_allow_html=True)
+    rest = [(l, s) for l, s in streaks.items() if s["weeks"] < 2]
+    if rest:
+        with st.expander("その他の指標の現在の1位", expanded=not hot_cards):
+            st.markdown(
+                "".join(streak_card(l, s, meta, False) for l, s in rest),
+                unsafe_allow_html=True,
+            )
+    if not streaks:
+        st.info("週ごとの1位を判定できるデータがまだ足りません（2名以上が基準スイング数を満たした週が必要です）。")
+
+    # ---- ④ ランキング ----
+    st.subheader("🏅 チームランキング")
+    r1, r2 = st.columns([3, 2])
+    with r1:
+        rank_label = st.selectbox("指標", list(meta), key="home_rank_metric")
+    with r2:
+        rank_mode = st.radio("順位の基準", ["平均", "ベスト"], horizontal=True, key="home_rank_mode")
+    m = meta[rank_label]
+    tbl = player_table(cur, rank_label, m["smaller"], int(min_sw))
+    if tbl.empty:
+        st.info("この期間に基準スイング数を満たす選手がいません。")
+    else:
+        tbl = tbl.sort_values(rank_mode, ascending=m["smaller"]).reset_index(drop=True)
+        tbl.insert(0, "順位", range(1, len(tbl) + 1))
+        medals = {1: "🥇", 2: "🥈", 3: "🥉"}
+        top = tbl.head(10).iloc[::-1]
+        fig = go.Figure(
+            go.Bar(
+                x=top[rank_mode],
+                y=[f"{medals.get(r, '')} {p}" for r, p in zip(top["順位"], top["player"])],
+                orientation="h",
+                marker_color=["#f5a623" if r == 1 else "#4a90d9" for r in top["順位"]],
+                text=[_fmt_val(v, m["digits"]) for v in top[rank_mode]],
+                textposition="outside",
+            )
+        )
+        fig.update_layout(
+            height=max(280, 38 * len(top) + 60),
+            margin=dict(l=10, r=40, t=10, b=10),
+            xaxis=dict(showgrid=False, rangemode="tozero"),
+        )
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+        show = tbl.rename(columns={"player": "選手"})
+        for c in ["平均", "ベスト"]:
+            show[c] = show[c].map(lambda v: _fmt_val(v, m["digits"]))
+        st.dataframe(show, hide_index=True, use_container_width=True)
+
+    # ---- ⑤ チーム推移 ----
+    st.subheader(f"📈 チームの週別推移（{rank_label}）")
+    wk = (
+        tidy.dropna(subset=[rank_label])
+        .groupby(["Week", "player"])[rank_label]
+        .agg(["mean", "count"])
+        .reset_index()
+    )
+    wk = wk[wk["count"] >= int(min_sw)]
+    if wk.empty:
+        st.info("推移を描けるデータがありません。")
+    else:
+        agg_best = "min" if m["smaller"] else "max"
+        trend = wk.groupby("Week")["mean"].agg(
+            チーム平均="mean", チーム内ベスト週平均=agg_best
+        ).reset_index()
+        fig_t = go.Figure()
+        fig_t.add_trace(
+            go.Scatter(
+                x=trend["Week"],
+                y=trend["チーム内ベスト週平均"],
+                name="チーム内トップ(週平均)",
+                line=dict(color="#FF4B4B", width=3),
+                mode="lines+markers",
+            )
+        )
+        fig_t.add_trace(
+            go.Scatter(
+                x=trend["Week"],
+                y=trend["チーム平均"],
+                name="チーム平均",
+                line=dict(color="#0068C9", width=3, dash="dot"),
+                mode="lines+markers",
+            )
+        )
+        fig_t.update_layout(
+            height=340,
+            margin=dict(l=20, r=20, t=20, b=20),
+            hovermode="x unified",
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        )
+        st.plotly_chart(fig_t, use_container_width=True)
+
+    # ---- ログイン時ポップ（最終データ日が直近のときだけ／1セッション1回） ----
+    if days_ago <= HOME_POPUP_RECENT_DAYS:
+        latest_recs = find_records(tidy, meta, latest_day)
+        fire_popup(
+            [record_card(r, meta) for r in latest_recs],
+            hot_cards,
+        )
+    else:
+        st.session_state["home_popup_done"] = True
+
 # --- アプリケーション本体 ---
 st.set_page_config(page_title="TOYOTA BASEBALL", layout="wide")
 if "ok" not in st.session_state:
@@ -497,9 +966,14 @@ else:
       if player_col_game in db_game.columns:
         db_game = db_game[db_game[player_col_game].isin(target_players)]
   db_df = db_practice.copy() if not db_practice.empty else pd.DataFrame()
-  tab1, tab2, tab3, tab4 = st.tabs(
-      ["👤 個人分析", "⚔️ 比較分析", "📝 データ登録", "🏟️ 試合分析"]
+  tab_home, tab1, tab2, tab3, tab4 = st.tabs(
+      ["🏠 ホーム", "👤 個人分析", "⚔️ 比較分析", "📝 データ登録", "🏟️ 試合分析"]
   )
+  # ---------------------------------------------------------
+  # タブ0：ホーム（ログイン直後に最初に表示されるタブ）
+  # ---------------------------------------------------------
+  with tab_home:
+    render_home_tab(db_df, knn_model)
   # ---------------------------------------------------------
   # タブ1：個人分析
   # ---------------------------------------------------------
