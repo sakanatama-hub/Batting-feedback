@@ -1067,6 +1067,237 @@ def render_home_tab(db_df, model, is_admin=False):
         )
         st.plotly_chart(fig_t, use_container_width=True)
 
+# =========================================================
+# 👤 個人分析 ＞ 全項目一覧（主要3項目 + その他の全項目を1ページで表示）
+# =========================================================
+OV_KEYWORDS = [
+    "スコア", "速度", "角度", "効率", "パワー", "時間", "スピード", "飛距離", "G)", "度", "xwOBA", "xBA",
+]
+# (列名の先頭一致キー, 表示名, 小さいほど良い?(None=的中率で評価), 桁数, 単位)
+OV_KEY_METRICS = [
+    ("バットスピード", "バットスピード", False, 1, "km/h"),
+    ("スイング時間", "スイング時間", True, 3, "秒"),
+    ("アッパースイング度", "アッパースイング角度", None, 1, "°"),
+]
+OV_DIGITS3 = ["時間", "手の最大スピード", "xwOBA", "xBA"]  # 個人分析(コース別)と同じ桁数
+OV_NO_BEST = ["角度", "方向", "アッパー"]  # 大きい・小さいでベストを決められない指標
+OV_COLOR_RULES = [  # get_color に専用の色ルールがある指標（コース別分析と同じ色にする）
+    "xwOBA", "xBA", "バット角度", "バットの角度", "打球方向", "飛距離", "打球角度",
+    "打球速度", "手の最大スピード", "パワー", "体の回転によるバットの加速の大きさ",
+    "バットスピード", "スイング時間",
+]
+OV_CSS = """
+<style>
+.ov-big{font-size:2.1rem;font-weight:800;line-height:1.15}
+.ov-big small{font-size:.9rem;font-weight:600;opacity:.8;margin-left:4px}
+.ov-up{color:#4ade80;font-weight:700}.ov-down{color:#ff8a80;font-weight:700}
+.ov-tile{border-radius:12px;padding:12px 14px;margin:6px 0;min-height:122px;line-height:1.35;
+  box-shadow:0 2px 6px rgba(0,0,0,.2);background:linear-gradient(135deg,#243b55,#141e30);color:#fff;
+  border:1px solid rgba(255,255,255,.12)}
+.ov-tname{font-size:.78rem;opacity:.85;min-height:2.1em}
+.ov-tval{font-size:1.55rem;font-weight:800}
+.ov-tsub{font-size:.75rem;opacity:.9}
+</style>
+"""
+
+
+def _ov_fmt(name):
+    return 3 if any(k in name for k in OV_DIGITS3) else 1
+
+
+@st.cache_data(show_spinner=False)
+def prepare_overview_data(df, _model):
+    """全指標を数値化した「スイング1行」のDFを作る（xwOBA/xBA込み）。"""
+    if df is None or df.empty:
+        return pd.DataFrame(), []
+    d = calculate_xwoba_xba_df(df.copy(), _model)
+    player_col = "Player Name" if "Player Name" in d.columns else d.columns[-1]
+    cond_col = (
+        "スイング条件" if "スイング条件" in d.columns
+        else ("スイング条件_str" if "スイング条件_str" in d.columns else None)
+    )
+    day = pd.to_datetime(
+        d["DateTime"].astype(str).str.extract(r"(\d{4}-\d{2}-\d{2})")[0], errors="coerce"
+    )
+    out = pd.DataFrame({"player": d[player_col].astype(str), "Day": day})
+    out["cond"] = d[cond_col].fillna("未設定").astype(str).str.strip() if cond_col else "未設定"
+    out["_zoneY"] = (
+        pd.to_numeric(d["StrikeZoneY"], errors="coerce") if "StrikeZoneY" in d.columns else np.nan
+    )
+    bat_col = _resolve_col(d.columns, "バットスピード")
+    metrics = []
+    for c in d.columns:
+        name = str(c)
+        if not any(k in name for k in OV_KEYWORDS) or isinstance(d[c], pd.DataFrame):
+            continue
+        v = _to_num(d[c])
+        if "手の最大スピード" in name and bat_col is not None:
+            v = _to_num(d[bat_col]) / v  # コース別分析と同じ：バットスピード÷手の最大スピード
+        v = v.replace([np.inf, -np.inf], np.nan)
+        if v.dropna().empty:
+            continue
+        out[name] = v
+        metrics.append(name)
+    out = out.dropna(subset=["Day"])
+    out = out[out["player"].notna() & (out["player"] != "nan")]
+    return out, metrics
+
+
+def _hit_rate(df, col):
+    h = upper_hit_series(pd.DataFrame({"_upper": df[col], "_zoneY": df["_zoneY"]}))
+    return h.mean()
+
+
+def _spark(me_daily, team_daily, color="#4a90d9"):
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=team_daily.index, y=team_daily.values, name="チーム平均",
+                             mode="lines", line=dict(color="#999", width=2, dash="dot")))
+    fig.add_trace(go.Scatter(x=me_daily.index, y=me_daily.values, name="本人",
+                             mode="lines+markers", line=dict(color=color, width=3),
+                             marker=dict(size=6)))
+    fig.update_layout(height=150, margin=dict(l=5, r=5, t=5, b=5), showlegend=False,
+                      hovermode="x unified", xaxis=dict(showgrid=False),
+                      yaxis=dict(showgrid=True, gridcolor="rgba(150,150,150,.2)"))
+    return fig
+
+
+def render_player_overview(db_df, model):
+    data, metrics = prepare_overview_data(db_df, model)
+    if data.empty or not metrics:
+        st.info("集計できる指標データがありません。")
+        return
+    st.markdown(HOME_CSS + OV_CSS, unsafe_allow_html=True)
+    players = sort_players_by_number(data["player"].unique().tolist())
+    default = st.session_state.get("_sel_player")
+    c1, c2, c3 = st.columns([2, 2, 3])
+    with c1:
+        player = st.selectbox(
+            "選手を選択", players, key="p_over",
+            index=players.index(default) if default in players else 0,
+        )
+    st.session_state["_sel_player"] = player
+    with c2:
+        period = st.selectbox("📅 期間", ["直近7日", "直近30日", "全期間"], index=1, key="ov_period")
+    conds = sorted(data["cond"].unique().tolist())
+    with c3:
+        sel_conds = st.multiselect("打撃条件", conds, default=conds, key="ov_conds")
+
+    base = data[data["cond"].isin(sel_conds)]
+    if base.empty:
+        st.warning("条件に一致するデータがありません。")
+        return
+    latest = base["Day"].max()
+    n_days = {"直近7日": 7, "直近30日": 30, "全期間": None}[period]
+    cur_all = base if n_days is None else base[base["Day"] > latest - pd.Timedelta(days=n_days)]
+    me = cur_all[cur_all["player"] == player]
+    if me.empty:
+        st.warning(f"{player} の {period} のデータがありません。期間を広げてみてください。")
+        return
+    st.caption(
+        f"{player} ／ {period}（〜{latest:%Y-%m-%d}） ／ {len(me)}スイング ／ "
+        f"チーム平均は {cur_all['player'].nunique()}名の選手平均です"
+    )
+    team_means = cur_all.groupby("player")[metrics].mean().mean()
+
+    # ---- 主要3項目 ----
+    st.subheader("⭐ 主要3項目")
+    key_cols, key_used = st.columns(3), set()
+    for col_ui, (key, label, smaller, digits, unit) in zip(key_cols, OV_KEY_METRICS):
+        col = _resolve_col(metrics, key)
+        with col_ui:
+            if col is None:
+                st.info(f"{label} のデータがありません")
+                continue
+            key_used.add(col)
+            vals = me[col].dropna()
+            if vals.empty:
+                st.info(f"{label} のデータがありません")
+                continue
+            avg, n, t_avg = vals.mean(), len(vals), team_means[col]
+            u = f"<small>{unit}</small>" if unit else ""
+            if smaller is None:  # アッパースイング：的中率で評価
+                hit = _hit_rate(me, col)
+                all_hit = upper_hit_series(
+                    pd.DataFrame({"_upper": cur_all[col], "_zoneY": cur_all["_zoneY"]})
+                )
+                t_hit = all_hit.groupby(cur_all["player"]).mean().mean()
+                d = (hit - t_hit) * 100
+                cls = "ov-up" if d >= 0 else "ov-down"
+                sub1 = f"理想範囲への的中率 <b>{hit*100:.1f}%</b>"
+                sub2 = (f"チーム {t_hit*100:.1f}% <span class='{cls}'>"
+                        f"{'▲' if d >= 0 else '▼'} {d:+.1f}pt</span>")
+            else:
+                best = vals.min() if smaller else vals.max()
+                d = avg - t_avg
+                good = (d < 0) if smaller else (d > 0)
+                cls = "ov-up" if good else "ov-down"
+                sub1 = f"{'最速' if smaller else '最高'} <b>{best:.{digits}f} {unit}</b> ／ {n}スイング"
+                sub2 = (f"チーム平均 {t_avg:.{digits}f} <span class='{cls}'>"
+                        f"{'▲' if d > 0 else '▼'} {d:+.{digits}f}</span>")
+            st.markdown(
+                f"<div class='hm-card hm-top'><div class='hm-title'>{_esc(label)}（平均）</div>"
+                f"<div class='ov-big'>{avg:.{digits}f}{u}</div>"
+                f"<div class='hm-sub'>{sub1}</div><div class='hm-sub'>{sub2}</div></div>",
+                unsafe_allow_html=True,
+            )
+            me_d = me.groupby("Day")[col].mean()
+            tm_d = cur_all.groupby(["Day", "player"])[col].mean().groupby("Day").mean()
+            st.plotly_chart(_spark(me_d, tm_d), use_container_width=True,
+                            config={"displayModeBar": False}, key=f"ov_spark_{key}")
+
+    # ---- その他の全項目 ----
+    others = [m for m in metrics if m not in key_used]
+    st.subheader("📋 その他の全項目")
+    st.caption("色は「コース別分析」と同じ基準です（色ルールのない指標は紺色）。")
+    cols_per_row = 4
+    for i in range(0, len(others), cols_per_row):
+        row = st.columns(cols_per_row)
+        for ui, name in zip(row, others[i:i + cols_per_row]):
+            vals = me[name].dropna()
+            with ui:
+                if vals.empty:
+                    st.markdown(f"<div class='ov-tile'><div class='ov-tname'>{_esc(name)}</div>"
+                                f"<div class='ov-tsub'>データなし</div></div>", unsafe_allow_html=True)
+                    continue
+                dg = _ov_fmt(name)
+                avg, n = vals.mean(), len(vals)
+                style = ""
+                if any(k in name for k in OV_COLOR_RULES):
+                    try:
+                        bg, fg = get_color(avg, name, eff_val=avg)
+                        style = f"style='background:{bg};color:{fg}'"
+                    except Exception:
+                        style = ""
+                if any(k in name for k in OV_NO_BEST):
+                    ext = f"範囲 {vals.min():.{dg}f} 〜 {vals.max():.{dg}f}"
+                else:
+                    best = vals.min() if "時間" in name else vals.max()
+                    ext = f"{'最速' if '時間' in name else '最高'} {best:.{dg}f}"
+                st.markdown(
+                    f"<div class='ov-tile' {style}><div class='ov-tname'>{_esc(name)}</div>"
+                    f"<div class='ov-tval'>{avg:.{dg}f}</div><div class='ov-tsub'>{ext}</div>"
+                    f"<div class='ov-tsub'>チーム平均 {team_means[name]:.{dg}f} ／ {n}件</div></div>",
+                    unsafe_allow_html=True,
+                )
+
+    with st.expander("📑 表で見る（全項目）"):
+        rows = []
+        for name in metrics:
+            vals = me[name].dropna()
+            if vals.empty:
+                continue
+            dg = _ov_fmt(name)
+            nb = any(k in name for k in OV_NO_BEST)
+            best = np.nan if nb else (vals.min() if "時間" in name else vals.max())
+            rows.append({
+                "指標": name,
+                "平均": f"{vals.mean():.{dg}f}",
+                "ベスト": "-" if nb else f"{best:.{dg}f}",
+                "チーム平均": f"{team_means[name]:.{dg}f}",
+                "件数": len(vals),
+            })
+        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+
 # --- アプリケーション本体 ---
 st.set_page_config(
     page_title="TOYOTA BASEBALL", layout="wide", initial_sidebar_state="collapsed"
@@ -1105,7 +1336,12 @@ else:
       if player_col_game in db_game.columns:
         db_game = db_game[db_game[player_col_game].isin(target_players)]
   db_df = db_practice.copy() if not db_practice.empty else pd.DataFrame()
-  PAGES = ["🏠 ホーム", "👤 個人分析", "⚔️ 比較分析", "📝 データ登録", "🏟️ 試合分析"]
+  is_admin = current_pw == ADMIN_PW
+  P_HOME, P_PERSONAL, P_COMPARE, P_REGISTER, P_GAME = (
+      "🏠 ホーム", "👤 個人分析", "⚔️ 比較分析", "📝 データ登録", "🏟️ 試合分析"
+  )
+  # データ登録は管理者のみメニューに表示
+  PAGES = [P_HOME, P_PERSONAL, P_COMPARE] + ([P_REGISTER] if is_admin else []) + [P_GAME]
   st.markdown(NAV_CSS, unsafe_allow_html=True)
   with st.sidebar:
     st.markdown("### ⚾️ TOYOTA BASEBALL")
@@ -1113,14 +1349,20 @@ else:
   # ---------------------------------------------------------
   # タブ0：ホーム（ログイン直後に最初に表示されるタブ）
   # ---------------------------------------------------------
-  if page == PAGES[0]:
-    render_home_tab(db_df, knn_model, is_admin=(current_pw == ADMIN_PW))
+  if page == P_HOME:
+    render_home_tab(db_df, knn_model, is_admin=is_admin)
   # ---------------------------------------------------------
   # タブ1：個人分析
   # ---------------------------------------------------------
-  if page == PAGES[1]:
+  if page == P_PERSONAL:
     st.title("🔵 個人別打撃分析")
-    if not db_df.empty:
+    p_view = st.radio(
+        "表示", ["全項目一覧", "コース別分析"], horizontal=True, key="p_view"
+    )
+    if p_view == "全項目一覧":
+      render_player_overview(db_df, knn_model)
+    # ↓ 従来の個人分析（コース別分析）。内容は変更していません
+    if p_view == "コース別分析" and not db_df.empty:
       player_col = (
           "Player Name" if "Player Name" in db_df.columns else db_df.columns[-1]
       )
@@ -1136,9 +1378,16 @@ else:
       )
       c1, c2, c3, c4 = st.columns([2, 2, 2, 2])
       with c1:
+        _pl_default = st.session_state.get("_sel_player")
         target_player = st.selectbox(
-            "選手を選択", existing_players, key="p_tab1"
+            "選手を選択",
+            existing_players,
+            key="p_tab1",
+            index=existing_players.index(_pl_default)
+            if _pl_default in existing_players
+            else 0,
         )
+        st.session_state["_sel_player"] = target_player
       pdf = db_df[db_df[player_col] == target_player].copy()
       if not pdf.empty:
         pdf = calculate_xwoba_xba_df(pdf, knn_model)
@@ -1761,7 +2010,7 @@ else:
   # ---------------------------------------------------------
   # タブ2：比較分析
   # ---------------------------------------------------------
-  if page == PAGES[2]:
+  if page == P_COMPARE:
     st.title("⚔️ 選手間比較分析")
     if not db_df.empty:
       player_col = (
@@ -2019,7 +2268,7 @@ else:
   # ---------------------------------------------------------
   # タブ3：データ登録
   # ---------------------------------------------------------
-  if page == PAGES[3]:
+  if page == P_REGISTER:
     st.title("📝 データ登録")
     sub_tab_practice, sub_tab_game = st.tabs(
         ["🏋️ 練習データ登録", "🏟️ 試合データ登録"]
@@ -2157,7 +2406,7 @@ else:
   # ---------------------------------------------------------
   # タブ4：試合分析
   # ---------------------------------------------------------
-  if page == PAGES[4]:
+  if page == P_GAME:
     st.title("🏟️ 試合分析")
     if not db_game.empty:
       game_player_col = (
