@@ -3062,4 +3062,3 @@ else:
                 )
         else:
             st.info("試合データ (game_data.csv) が登録されていません。")
-```[cite: 1]
