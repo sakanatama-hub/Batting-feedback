@@ -12,6 +12,8 @@ from sklearn.utils.validation import check_is_fitted
 
 # --- 基本設定 ---
 PW = "1189"
+# 管理者パスワード（Streamlit secrets の ADMIN_PASSWORD があればそちらを優先）
+ADMIN_PW = str(st.secrets.get("ADMIN_PASSWORD", "11895589"))
 GITHUB_USER = "sakanatama-hub"
 GITHUB_REPO = "Batting-feedback"
 GITHUB_FILE_PATH = "data.csv"
@@ -467,6 +469,7 @@ def sort_players_by_number(player_list):
 # =========================================================
 import html as _html
 import random
+import unicodedata
 from zoneinfo import ZoneInfo
 
 # --- ホームで扱う指標の定義 -------------------------------------------------
@@ -488,7 +491,9 @@ HOME_FIXED_TOP3 = ["バットスピード", "スイング時間", "アッパー�
 HOME_RANDOM_COUNT = 1
 UPPER_KEY = "アッパースイング度"  # 列名の先頭一致キー（的中率で順位付け）
 HOME_TICKER_MAX = 12  # 速報テロップに流す最大件数
-HOME_MIN_SWINGS_DEFAULT = 5  # ランキング対象になる最低スイング数
+HOME_MIN_SWINGS_DEFAULT = 20  # ランキング対象になる最低スイング数（固定値。管理者のみ変更可）
+HOME_DEFAULT_PERIOD = "直近30日"  # 集計期間（固定値。管理者のみ変更可）
+HOME_FIXED_CONDS = ["1BT", "BP", "SBT"]  # 反映する打撃条件（固定値。管理者のみ変更可）
 JST = ZoneInfo("Asia/Tokyo")
 
 
@@ -842,7 +847,7 @@ def build_ticker(records, hot, meta, day_label):
 
 
 # --- ホームタブ本体 ---------------------------------------------------------
-def render_home_tab(db_df, model):
+def render_home_tab(db_df, model, is_admin=False):
     st.title("🏠 ホーム")
     if db_df is None or db_df.empty:
         st.info("練習データがまだ登録されていません。")
@@ -857,26 +862,46 @@ def render_home_tab(db_df, model):
     days_ago = (today_jst - latest_day.date()).days
     ago_txt = "本日" if days_ago <= 0 else f"{days_ago}日前"
 
-    # ---- コントロール ----
-    c1, c2, c3 = st.columns([2, 3, 2])
-    with c1:
-        period = st.selectbox(
-            "📅 集計期間", ["直近7日", "直近30日", "全期間"], index=1, key="home_period"
-        )
-    with c2:
-        conds = sorted(tidy_all["cond"].unique().tolist())
-        sel_conds = st.multiselect("打撃条件", conds, default=conds, key="home_conds")
-    with c3:
-        min_sw = st.number_input(
-            "ランキング最低スイング数",
-            min_value=1,
-            max_value=100,
-            value=HOME_MIN_SWINGS_DEFAULT,
-            key="home_minsw",
-        )
+    # ---- 集計設定（選手は固定値。管理者のみ変更できる） ----
+    def _norm(x):
+        return unicodedata.normalize("NFKC", str(x)).strip().upper()
+
+    conds = sorted(tidy_all["cond"].unique().tolist())
+    fixed_norm = {_norm(c) for c in HOME_FIXED_CONDS}
+    default_conds = [c for c in conds if _norm(c) in fixed_norm]
+    period, sel_conds, min_sw = HOME_DEFAULT_PERIOD, default_conds, HOME_MIN_SWINGS_DEFAULT
+    if is_admin:
+        with st.expander("⚙️ 管理者設定（選手には表示されません）"):
+            c1, c2, c3 = st.columns([2, 3, 2])
+            with c1:
+                period = st.selectbox(
+                    "📅 集計期間",
+                    ["直近7日", "直近30日", "全期間"],
+                    index=["直近7日", "直近30日", "全期間"].index(HOME_DEFAULT_PERIOD),
+                    key="home_period",
+                )
+            with c2:
+                sel_conds = st.multiselect(
+                    "打撃条件", conds, default=default_conds, key="home_conds"
+                )
+            with c3:
+                min_sw = st.number_input(
+                    "ランキング最低スイング数",
+                    min_value=1,
+                    max_value=200,
+                    value=HOME_MIN_SWINGS_DEFAULT,
+                    key="home_minsw",
+                )
+            st.caption(
+                f"既定: {HOME_DEFAULT_PERIOD} ／ 打撃条件 {'・'.join(HOME_FIXED_CONDS)} ／ "
+                f"最低{HOME_MIN_SWINGS_DEFAULT}スイング。データ内の打撃条件: {', '.join(conds)}"
+            )
     tidy = tidy_all[tidy_all["cond"].isin(sel_conds)]
     if tidy.empty:
-        st.warning("条件に一致するデータがありません。")
+        st.warning(
+            "対象の打撃条件（1BT・BP・SBT）のデータがありません。"
+            + ("管理者設定で打撃条件を確認してください。" if is_admin else "")
+        )
         return
     latest_day = tidy["Day"].max()
 
@@ -984,29 +1009,7 @@ def render_home_tab(db_df, model):
                 show[c] = show[c].map(lambda v: _fmt_val(v, m["digits"]))
             st.dataframe(show, hide_index=True, use_container_width=True)
 
-    # ---- ③ 記録更新トピックス ----
-    st.subheader("🔔 記録更新トピックス")
-    days_avail = sorted(tidy["Day"].dt.date.unique(), reverse=True)
-    target_day = pd.Timestamp(days_avail[0])
-    if len(days_avail) > 1:
-        pick = st.selectbox(
-            "日付を選ぶ（初期値は最新日）",
-            days_avail[:14],
-            format_func=lambda d: f"{d:%Y-%m-%d}",
-            key="home_day",
-        )
-        target_day = pd.Timestamp(pick)
-    recs = find_records(tidy, meta, target_day)
-    rec_cards = [record_card(r, meta) for r in recs]
-    if rec_cards:
-        st.markdown("".join(rec_cards[:10]), unsafe_allow_html=True)
-        if len(rec_cards) > 10:
-            with st.expander(f"他 {len(rec_cards) - 10} 件の更新を見る"):
-                st.markdown("".join(rec_cards[10:]), unsafe_allow_html=True)
-    else:
-        st.info(f"{target_day:%Y-%m-%d} に自己ベストを更新した選手はいませんでした。")
-
-    # ---- ④ 連続1位 ----
+    # ---- ③ 連続1位 ----
     st.subheader("👑 今週の1位 ／ 連続1位")
     st.caption("週（月曜始まり）ごとの平均で1位を判定。データのある週だけを数えます。")
     if hot_cards:
@@ -1076,7 +1079,7 @@ if not st.session_state["ok"]:
   st.title("⚾️ TOYOTA BASEBALL CLUB")
   val = st.text_input("PASSWORD", type="password")
   if st.button("LOGIN"):
-    if val in ["1189", "3335"]:
+    if val in ["1189", "3335", ADMIN_PW]:
       st.session_state["ok"] = True
       st.session_state["password"] = val
       st.rerun()
@@ -1111,7 +1114,7 @@ else:
   # タブ0：ホーム（ログイン直後に最初に表示されるタブ）
   # ---------------------------------------------------------
   if page == PAGES[0]:
-    render_home_tab(db_df, knn_model)
+    render_home_tab(db_df, knn_model, is_admin=(current_pw == ADMIN_PW))
   # ---------------------------------------------------------
   # タブ1：個人分析
   # ---------------------------------------------------------
