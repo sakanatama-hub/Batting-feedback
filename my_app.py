@@ -767,6 +767,8 @@ HOME_CSS = """
 .hm-photo-tile img{width:100%;height:118px;object-fit:cover;object-position:top;display:block}
 .hm-photo-label{padding:4px 6px;font-size:.78rem;font-weight:700;color:#fff;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hm-hero-title{font-size:2.2rem;font-weight:800;letter-spacing:.02em;
+  margin:4px 0 8px;line-height:1.15}
 </style>
 """
 
@@ -868,26 +870,34 @@ def build_ticker(records, hot, meta, day_label):
     )
 
 
+def _pick_random_players(candidates, count, previous=None):
+    if len(candidates) <= count:
+        return list(candidates)
+    prev_set = set(previous or [])
+    for _ in range(8):
+        picked = random.sample(candidates, count)
+        if set(picked) != prev_set:
+            return picked
+    return picked
+
+
 def render_home_photo_strip(active_players):
-    """ホーム画面の最上部に、登録済み選手写真をランダムに並べて表示し、押すと個人分析へ遷移する。"""
+    """ホーム画面の最上部に、登録済み選手写真を毎回ランダムに並べて表示し、押すと個人分析へ遷移する。"""
     candidates = [p for p in active_players if _get_player_photo_url(p)]
     if not candidates:
         candidates = list(PLAYER_PHOTOS.keys())
     if not candidates:
         return
     count = min(6, len(candidates))
-    if "home_photo_strip" not in st.session_state:
-        st.session_state["home_photo_strip"] = random.sample(candidates, count)
-    else:
-        valid_saved = [
-            p for p in st.session_state["home_photo_strip"] if _get_player_photo_url(p)
-        ]
-        if len(valid_saved) < count:
-            st.session_state["home_photo_strip"] = random.sample(candidates, count)
+    prev_picked = st.session_state.get("home_photo_strip")
+    picked = _pick_random_players(candidates, count, prev_picked)
+    st.session_state["home_photo_strip"] = picked
+    draw_seq = int(st.session_state.get("home_photo_draw_seq", 0)) + 1
+    st.session_state["home_photo_draw_seq"] = draw_seq
 
     shown = [
         (p, _fetch_photo_data_uri(_get_player_photo_url(p)))
-        for p in st.session_state["home_photo_strip"][:count]
+        for p in picked
     ]
     shown = [(p, uri) for p, uri in shown if uri]
     if not shown:
@@ -906,7 +916,7 @@ def render_home_photo_strip(active_players):
                 )
                 if st.button(
                     "個人分析へ",
-                    key=f"home_photo_btn_{idx}_{p}",
+                    key=f"home_photo_btn_{draw_seq}_{idx}",
                     use_container_width=True,
                 ):
                     st.session_state["_pending_nav"] = ("👤 個人分析", p)
@@ -921,7 +931,7 @@ def render_home_tab(db_df, model, is_admin=False):
         else []
     )
     render_home_photo_strip(active_players)
-    st.title("🏠 ホーム")
+    st.markdown("<div class='hm-hero-title'>Home</div>", unsafe_allow_html=True)
     if db_df is None or db_df.empty:
         st.info("練習データがまだ登録されていません。")
         return
@@ -1006,7 +1016,7 @@ def render_home_tab(db_df, model, is_admin=False):
     ticker_html = build_ticker(latest_recs, hot, meta, day_label)
     if ticker_html:
         st.markdown(ticker_html, unsafe_allow_html=True)
-    st.subheader("🧢 チームの数値")
+    st.subheader("Team Average")
     st.caption("チーム値＝選手ごとの平均の平均。矢印は直前の同じ長さの期間との比較です。")
     kpi_labels = [l for l in HOME_KPI_LABELS if l in meta] or list(meta)[:4]
     cols = st.columns(len(kpi_labels))
@@ -1024,7 +1034,7 @@ def render_home_tab(db_df, model, is_admin=False):
                 delta=delta,
                 delta_color="inverse" if m["smaller"] else "normal",
             )
-    st.subheader("🏅 チームランキング TOP3")
+    st.subheader("Ranking")
     st.caption(
         f"集計期間: {period}（平均で順位付け・{int(min_sw)}スイング以上）。右端は更新するたびに入れ替わるランダム指標です。"
     )
@@ -1090,7 +1100,7 @@ def render_home_tab(db_df, model, is_admin=False):
             for c in ["平均", "ベスト"]:
                 show[c] = show[c].map(lambda v: _fmt_val(v, m["digits"]))
             st.dataframe(show, hide_index=True, use_container_width=True)
-    st.subheader("👑 今週の1位 ／ 連続1位")
+    st.subheader("Topix")
     st.caption("週（月曜始まり）ごとの平均で1位を判定。データのある週だけを数えます。")
     if hot_cards:
         st.markdown("".join(hot_cards), unsafe_allow_html=True)
@@ -1105,7 +1115,7 @@ def render_home_tab(db_df, model, is_admin=False):
         st.info(
             "週ごとの1位を判定できるデータがまだ足りません（2名以上が基準スイング数を満たした週が必要です）。"
         )
-    st.subheader(f"📈 チームの週別推移（{rank_label}）")
+    st.subheader(f"Transition（{rank_label}）")
     wk = (
         tidy.dropna(subset=[rank_label])
         .groupby(["Week", "player"])[rank_label]
