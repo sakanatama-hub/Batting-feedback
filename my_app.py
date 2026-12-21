@@ -1042,18 +1042,23 @@ def render_home_tab(db_df, model, is_admin=False):
 OV_KEYWORDS = [
     "スコア", "速度", "角度", "効率", "パワー", "時間", "スピード", "飛距離", "G)", "度", "xwOBA", "xBA",
 ]
+OV_EXCLUDED_METRICS = [
+    "オンプレーンスコア",
+    "体とバットの角度スコア",
+    "体の回転による加速スコア",
+]
 OV_KEY_METRICS = [
     ("バットスピード", "バットスピード", False, 1, "km/h"),
     ("スイング時間", "スイング時間", True, 3, "秒"),
     ("アッパースイング度", "アッパースイング角度", None, 1, "°"),
 ]
 OV_HEX_SPECS = [
-    ("バットスピード", "バットスピード", False),
-    ("スイング時間", "スイング時間", True),
+    ("バットスピード", "バットスピード", "bat_speed"),
+    ("スイング時間", "スイング時間", "swing_time"),
     ("アッパースイング度", "アッパースイング角度", "upper"),
-    ("打球速度", "打球速度", False),
+    ("打球速度", "打球速度", "exit_velo"),
     ("打球角度", "打球角度", "launch_angle"),
-    ("パワー", "パワー", False),
+    ("パワー", "パワー", "power"),
 ]
 OV_DIGITS3 = ["時間", "手の最大スピード", "xwOBA", "xBA"]
 OV_NO_BEST = ["角度", "方向", "アッパー"]
@@ -1094,13 +1099,18 @@ def _is_pitch_speed(name):
     return "投球速度" in str(name)
 
 
+def _is_excluded_ov_metric(name):
+    s = str(name)
+    return _is_pitch_speed(s) or any(ex in s for ex in OV_EXCLUDED_METRICS)
+
+
 def _is_smaller_better(name):
     return "時間" in str(name)
 
 
 @st.cache_data(show_spinner=False)
 def prepare_overview_data(df, _model):
-    """全指標を数値化した「スイング1行」のDFを作る（xwOBA/xBA込み、投球速度除外）。"""
+    """全指標を数値化した「スイング1行」のDFを作る（xwOBA/xBA込み、投球速度・不要スコア除外）。"""
     if df is None or df.empty:
         return pd.DataFrame(), []
     d = calculate_xwoba_xba_df(df.copy(), _model)
@@ -1125,7 +1135,7 @@ def prepare_overview_data(df, _model):
     metrics = []
     for c in d.columns:
         name = str(c)
-        if _is_pitch_speed(name):
+        if _is_excluded_ov_metric(name):
             continue
         if not any(k in name for k in OV_KEYWORDS) or isinstance(d[c], pd.DataFrame):
             continue
@@ -1158,34 +1168,41 @@ def _calc_percentile_rank(player_means_series, player, smaller=False):
     return rank, top_pct
 
 
-def _score_series_to_10(series, mode):
-    """選手ごとの指標Seriesをチーム内順位ベースの10段階評価(1〜10)へ変換する。"""
-    s = series.dropna()
-    if s.empty:
-        return pd.Series(dtype=float)
-    n = len(s)
-    if n == 1:
-        return pd.Series([5.5], index=s.index)
-    if mode is True:
-        # 小さいほど良い（スイング時間など）
-        ranks = s.rank(ascending=True, method="average")
+def _score_value_by_color_rule(val, mode):
+    """get_color の色付け基準に基づき、一番いい色を10点・一番ひどいラインを0点として線形換算する。"""
+    if val is None or pd.isna(val):
+        return 0.0
+    v = float(val)
+    if mode == "bat_speed":
+        # 100以下=0(青), 120以上=10(赤)
+        score = (v - 100.0) / (120.0 - 100.0) * 10.0
+    elif mode == "swing_time":
+        # 0.17以上=0(青), 0.14以下=10(赤)
+        score = (0.17 - v) / (0.17 - 0.14) * 10.0
     elif mode == "upper":
-        # 理想範囲(15°付近)に近いほど高い
-        score_raw = -(s - 15.0).abs()
-        ranks = score_raw.rank(ascending=False, method="average")
+        # 理想中心15.0°=10, 15°から15°離れると0
+        dist = abs(v - 15.0)
+        score = (1.0 - dist / 15.0) * 10.0
+    elif mode == "exit_velo":
+        # 140以下=0(青), 161以上=10(赤)
+        score = (v - 140.0) / (161.0 - 140.0) * 10.0
     elif mode == "launch_angle":
-        # 打球角度は15°付近に近いほど高い
-        score_raw = -(s - 15.0).abs()
-        ranks = score_raw.rank(ascending=False, method="average")
+        # 打球角度: 15°=10, 8°または22°付近=5, そこから15°離れる(-7°または37°)=0
+        dist = abs(v - 15.0)
+        if dist <= 7.0:
+            score = 10.0 - (dist / 7.0) * 5.0
+        else:
+            score = 5.0 - ((dist - 7.0) / 15.0) * 5.0
+    elif mode == "power":
+        # 3.0以下=0(青), 4.5以上=10(赤)
+        score = (v - 3.0) / (4.5 - 3.0) * 10.0
     else:
-        ranks = s.rank(ascending=False, method="average")
-    # 1位 -> 10.0, 最下位 -> 1.0
-    pct_pos = (n - ranks) / (n - 1)
-    return (1.0 + pct_pos * 9.0).round(1)
+        score = 5.0
+    return round(float(np.clip(score, 0.0, 10.0)), 1)
 
 
 def _render_hex_radar(cur_all, metrics, player):
-    """全項目一覧の最上部に6角形能力図（10段階評価・合計下位33%青/上位33%赤/他白）を描画。"""
+    """全項目一覧の最上部に6角形能力図（色付け基準0〜10点・下位33%青/上位33%赤/他白）を描画。"""
     labels = []
     player_scores = []
     team_scores = []
@@ -1199,45 +1216,40 @@ def _render_hex_radar(cur_all, metrics, player):
         col = _resolve_col(metrics, key)
         if col is None:
             p_means = pd.Series(dtype=float)
-        elif mode == "upper":
-            hit_s = _hit_rate_series(cur_all, col)
-            p_means = hit_s.groupby(cur_all["player"]).mean()
         else:
             p_means = cur_all.groupby("player")[col].mean()
 
-        scores_10 = _score_series_to_10(p_means, mode)
+        p_val = _score_value_by_color_rule(p_means.get(player, np.nan), mode)
+        t_val = _score_value_by_color_rule(p_means.mean() if not p_means.empty else np.nan, mode)
+
         labels.append(label)
-        p_val = float(scores_10.get(player, 5.0)) if not scores_10.empty else 5.0
-        t_val = float(scores_10.mean()) if not scores_10.empty else 5.0
         player_scores.append(p_val)
         team_scores.append(t_val)
+
         for p in players_in_period:
-            all_totals[p] += float(scores_10.get(p, 5.0)) if not scores_10.empty else 5.0
+            all_totals[p] += _score_value_by_color_rule(p_means.get(p, np.nan), mode)
 
     total_series = pd.Series(all_totals)
     q33 = float(total_series.quantile(0.33))
     q67 = float(total_series.quantile(0.67))
-    my_total = float(total_series.get(player, 30.0))
+    my_total = float(total_series.get(player, 0.0))
 
     if my_total >= q67:
         tier_cls = "ov-hex-red"
-        tier_label = "🔴 総合上位33%（赤）"
         line_color = "#dc2626"
         fill_color = "rgba(220, 38, 38, 0.28)"
     elif my_total <= q33:
         tier_cls = "ov-hex-blue"
-        tier_label = "🔵 総合下位33%（青）"
         line_color = "#2563eb"
         fill_color = "rgba(37, 99, 235, 0.28)"
     else:
         tier_cls = "ov-hex-white"
-        tier_label = "⚪ 総合中間層（白）"
         line_color = "#f8fafc"
         fill_color = "rgba(248, 250, 252, 0.22)"
 
     st.markdown(
         f"<div class='ov-hex-banner {tier_cls}'>"
-        f"🕸️ 6項目能力図（10段階評価） ／ 合計 <b>{my_total:.1f} / 60.0</b> ／ {tier_label}"
+        f"🕸️ 6項目能力図（色基準 0〜10点評価） ／ 合計 <b>{my_total:.1f} / 60.0</b>"
         f"</div>",
         unsafe_allow_html=True,
     )
@@ -1273,7 +1285,7 @@ def _render_hex_radar(cur_all, metrics, player):
     )
     fig.update_layout(
         polar=dict(
-            radialaxis=dict(visible=True, range=[0, 10], tickvals=[2, 4, 6, 8, 10]),
+            radialaxis=dict(visible=True, range=[0, 10], tickvals=[0, 2, 4, 6, 8, 10]),
             bgcolor="rgba(15, 23, 42, 0.35)",
         ),
         height=430,
@@ -1439,7 +1451,7 @@ def render_player_overview(db_df, model, player):
                     key=f"ov_spark_{key}",
                 )
 
-    others = [m for m in metrics if m not in key_used and not _is_pitch_speed(m)]
+    others = [m for m in metrics if m not in key_used and not _is_excluded_ov_metric(m)]
     st.subheader("📋 その他の全項目")
     st.caption("項目ブロックを押すと下に推移グラフが開きます。もう一度押すと閉じます。")
     cols_per_row = 4
@@ -1509,7 +1521,7 @@ def render_player_overview(db_df, model, player):
 
     with st.expander("📑 表で見る（全項目）"):
         rows = []
-        for name in [m for m in metrics if not _is_pitch_speed(m)]:
+        for name in [m for m in metrics if not _is_excluded_ov_metric(m)]:
             vals = me[name].dropna()
             if vals.empty:
                 continue
