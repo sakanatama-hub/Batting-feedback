@@ -356,16 +356,16 @@ def get_color(val, metric_name, row_idx=None, eff_val=None):
     if val == 0 or pd.isna(val):
         return "rgba(255, 255, 255, 0.1)", "white"
     if "ミート力" in metric_name:
-        if val >= 0.80:
-            return "rgba(255, 0, 0, 0.9)", "white"
-        elif val >= 0.75:
-            return "rgba(255, 182, 193, 0.9)", "black"
-        elif val >= 0.70:
-            return "rgba(255, 255, 255, 0.9)", "black"
-        elif val >= 0.65:
-            return "rgba(173, 216, 230, 0.9)", "black"
+        if val >= 35.0:
+            return "rgba(255, 0, 0, 0.9)", "white"      # 35%以上: 最高評価(赤)
+        elif val > 30.0:
+            return "rgba(255, 182, 193, 0.9)", "black"  # 30~35%: やや高い(ピンク)
+        elif val >= 25.0:
+            return "rgba(255, 255, 255, 0.9)", "black"  # 25~30%: 平均(白)
+        elif val > 20.0:
+            return "rgba(173, 216, 230, 0.9)", "black"  # 20~25%: やや低い(水色)
         else:
-            return "rgba(0, 0, 255, 0.9)", "white"
+            return "rgba(0, 0, 255, 0.9)", "white"      # 20%以下: 最低評価(青)
     if "xwOBA" in metric_name:
         if val >= 0.360:
             return "rgba(255, 0, 0, 0.9)", "white"
@@ -532,12 +532,12 @@ def sort_players_by_number(player_list):
         return int(match.group(1)) if match else 999
     return sorted(player_list, key=extract_num)
 
-SQUARED_UP = "ミート力(Squared Up)"
+SQUARED_UP = "ミート力(Squared Up %)"
 PERIODS = ["最新7日分", "最新30日分", "全期間"]
 PERIOD_DAYS = {"最新7日分": 7, "最新30日分": 30, "全期間": None}
 
 def add_squared_up(df):
-    """ミート力 = 打球速度 ÷ (スイング速度×1.23 + 投球速度×0.23)。投球速度がない行は算出しない"""
+    """ミート力 = 計算値が80%以上(0.80以上)の打球割合(%)。投球速度がない行は算出しない"""
     if df is None or df.empty:
         return df
     exit_col = _resolve_col(df.columns, "打球速度")
@@ -546,9 +546,11 @@ def add_squared_up(df):
     if not (exit_col and bat_col and pitch_col):
         return df
     ev, bat, pitch = (_to_num(df[c]) for c in (exit_col, bat_col, pitch_col))
-    value = ev / (bat * 1.23 + pitch * 0.23)
+    ratio = ev / (bat * 1.23 + pitch * 0.23)
+    valid = (ev > 0) & (bat > 0) & (pitch > 0) & ratio.notna()
+    is_sq = np.where(ratio >= 0.80, 100.0, 0.0)
     df = df.copy()
-    df.insert(len(df.columns) - 1, SQUARED_UP, value.where((ev > 0) & (bat > 0) & (pitch > 0)))
+    df.insert(len(df.columns) - 1, SQUARED_UP, pd.Series(is_sq, index=df.index).where(valid))
     return df
 
 def latest_days(df, player_col, n_days, day_col=None, skip=0):
@@ -614,7 +616,7 @@ HOME_METRICS = [
     ("バットスピード", "バットスピード", False, 1, "km/h"),
     ("スイング時間", "スイング時間", True, 3, "秒"),
     ("打球速度", "打球速度", False, 1, "km/h"),
-    ("ミート力", SQUARED_UP, False, 3, ""),
+    ("ミート力", SQUARED_UP, False, 1, "%"),
     ("xwOBA", "xwOBA", False, 3, ""),
     ("xBA", "xBA", False, 3, ""),
     ("飛距離", "飛距離", False, 1, ""),
@@ -1247,7 +1249,7 @@ def render_home_tab(db_df, model, is_admin=False, login_player=None):
         g = work.groupby("player")[rank_label].agg(["mean", "min", "max", "count"])
         g = g[g["count"] >= int(min_sw)]
         fmt = f".{_ov_fmt(rank_label)}f"
-        unit = ""
+        unit = "%" if "ミート力" in rank_label else ""
         if g.empty:
             st.info("この期間に基準のn数を満たす選手がいません。")
         else:
@@ -1449,7 +1451,7 @@ OV_HEX_SPECS = [
     ("ミート力", "ミート力", "squared_up"),
     ("パワー", "パワー", "power"),
 ]
-OV_DIGITS3 = ["時間", "手の最大スピード", "xwOBA", "xBA", "ミート力"]
+OV_DIGITS3 = ["時間", "手の最大スピード", "xwOBA", "xBA"]
 OV_NO_BEST = ["角度", "方向", "アッパー"]
 OV_COLOR_RULES = [
     "ミート力",
@@ -1622,8 +1624,8 @@ def _score_value_by_color_rule(val, mode):
         score = (v - 0.20) / (0.80 - 0.20) * 10.0
     elif mode == "exit_velo":
         score = (v - 120.0) / (160.0 - 120.0) * 10.0
-    elif mode == "squared_up":  # ミート力: 0.60以下=0点、0.85以上=10点
-        score = (v - 0.60) / (0.85 - 0.60) * 10.0
+    elif mode == "squared_up":  # ミート力(%): 15%以下=0点、40%以上=10点
+        score = (v - 15.0) / (40.0 - 15.0) * 10.0
     elif mode == "launch_angle":
         score = v / 13.0 * 10.0 if v <= 13.0 else (24.0 - v) / (24.0 - 13.0) * 10.0
     elif mode == "power":
@@ -1975,6 +1977,7 @@ def render_player_overview(db_df, model, player):
                     )
                     continue
                 dg = _ov_fmt(name)
+                unit_suffix = "%" if "ミート力" in name else ""
                 avg, n = vals.mean(), len(vals)
                 style = ""
                 if any(k in name for k in OV_COLOR_RULES):
@@ -1986,9 +1989,9 @@ def render_player_overview(db_df, model, player):
                 nb = any(k in name for k in OV_NO_BEST)
                 smaller = _is_smaller_better(name)
                 ext = (
-                    f"範囲 {vals.min():.{dg}f} 〜 {vals.max():.{dg}f}"
+                    f"範囲 {vals.min():.{dg}f}{unit_suffix} 〜 {vals.max():.{dg}f}{unit_suffix}"
                     if nb
-                    else f"{'最速' if smaller else '最高'} {(vals.min() if smaller else vals.max()):.{dg}f}"
+                    else f"{'最速' if smaller else '最高'} {(vals.min() if smaller else vals.max()):.{dg}f}{unit_suffix}"
                 )
                 rank, top_pct = _calc_percentile_rank(
                     player_means_df[name], player, smaller=smaller
@@ -1999,8 +2002,8 @@ def render_player_overview(db_df, model, player):
                 is_open = st.session_state["ov_open_metric"] == name
                 st.markdown(
                     f"<div class='ov-tile' {style}><div class='ov-tname'>{_esc(name)}</div>"
-                    f"<div class='ov-tval'>{avg:.{dg}f}</div><div class='ov-tsub'>{ext}</div>"
-                    f"<div class='ov-tsub'>Team Average {team_means[name]:.{dg}f} {rank_txt} ／ n={n}</div></div>",
+                    f"<div class='ov-tval'>{avg:.{dg}f}{unit_suffix}</div><div class='ov-tsub'>{ext}</div>"
+                    f"<div class='ov-tsub'>Team Average {team_means[name]:.{dg}f}{unit_suffix} {rank_txt} ／ n={n}</div></div>",
                     unsafe_allow_html=True,
                 )
                 btn_label = "▲ 推移グラフを閉じる" if is_open else "▼ 推移グラフを表示"
@@ -2037,6 +2040,7 @@ def render_player_overview(db_df, model, player):
             if vals.empty:
                 continue
             dg = _ov_fmt(name)
+            unit_suffix = "%" if "ミート力" in name else ""
             nb = any(k in name for k in OV_NO_BEST)
             smaller = _is_smaller_better(name)
             best = np.nan if nb else (vals.min() if smaller else vals.max())
@@ -2046,9 +2050,9 @@ def render_player_overview(db_df, model, player):
             rows.append(
                 {
                     "指標": name,
-                    "Average": f"{vals.mean():.{dg}f}",
-                    "Best": "-" if nb else f"{best:.{dg}f}",
-                    "Team Average": f"{team_means[name]:.{dg}f}",
+                    "Average": f"{vals.mean():.{dg}f}{unit_suffix}",
+                    "Best": "-" if nb else f"{best:.{dg}f}{unit_suffix}",
+                    "Team Average": f"{team_means[name]:.{dg}f}{unit_suffix}",
                     "Rank": f"{rank}/{player_means_df[name].count()}（上位{top_pct:.0f}%）"
                     if rank is not None
                     else "-",
@@ -2579,10 +2583,11 @@ def render_player_course_grid(db_df, model, player_col, selected_player, is_admi
         for col_ui, item in zip(row_cols, row_items):
             m_name = item["name"]
             fmt_str = item["fmt"]
-            avg_txt = f"{item['avg']:{fmt_str}}"
-            best_txt = f"{item['best']:{fmt_str}}"
+            unit_suffix = "%" if "ミート力" in m_name else ""
+            avg_txt = f"{item['avg']:{fmt_str}}{unit_suffix}"
+            best_txt = f"{item['best']:{fmt_str}}{unit_suffix}"
             team_txt = (
-                f"{item['team_avg']:{fmt_str}}"
+                f"{item['team_avg']:{fmt_str}}{unit_suffix}"
                 if item["team_avg"] is not None
                 else "-"
             )
@@ -2988,7 +2993,7 @@ ZONE_CSS = """
 
 COMPARE_SCALES = [
     ("時間", 0.015), ("アッパースイング度", 5.0), ("打球角度", 8.0), ("手の最大スピード", 0.25),
-    ("ミート力", 0.08), ("xwOBA", 0.1), ("xBA", 0.1), ("バットスピード", 6.0), ("打球速度", 10.0),
+    ("ミート力", 15.0), ("xwOBA", 0.1), ("xBA", 0.1), ("バットスピード", 6.0), ("打球速度", 10.0),
     ("パワー", 0.6), ("飛距離", 15.0),
 ]
 
@@ -3003,7 +3008,7 @@ def _resolve_metric_in_df(df, metric_label):
 def _metric_fmt(metric_name):
     if "手の最大スピード" in metric_name:
         return ".2f"
-    if any(k in metric_name for k in ["時間", "xwOBA", "xBA", "ミート力"]):
+    if any(k in metric_name for k in ["時間", "xwOBA", "xBA"]):
         return ".3f"
     return ".1f"
 
@@ -3054,9 +3059,10 @@ def _zone_stats(df, vals):
         count[r, c] += 1
     return np.divide(total, count, out=np.zeros((3, 3)), where=count > 0), count
 
-def _zone_board_html(metric_name, grid, count, ref=None, neutral=False):
+def _zone_board_html(metric_name, grid, count, ref=None, neutral=False, hand="右"):
     fmt = _metric_fmt(metric_name)
     is_rate = "xwOBA" in metric_name or "xBA" in metric_name
+    is_pct = "ミート力" in metric_name
     best = None
     if ref is None and not neutral and (count > 0).sum() >= 2:
         scored = np.full((3, 3), -np.inf)
@@ -3067,10 +3073,23 @@ def _zone_board_html(metric_name, grid, count, ref=None, neutral=False):
                     scored[r, c] = g
         if np.isfinite(scored).any():
             best = np.unravel_index(np.argmax(scored), scored.shape)
-    html = "<div class='zn-axis-x'><div></div><div>内/左</div><div>中</div><div>外/右</div></div><div class='zn-board'>"
+
+    # 捕手目線: 左打者は 左=外 / 右=内、右打者は 左=内 / 右=外
+    if hand == "左":
+        x_labels = ["外", "中", "内"]
+        col_order = [2, 1, 0]
+    else:
+        x_labels = ["内", "中", "外"]
+        col_order = [0, 1, 2]
+
+    html = (
+        f"<div class='zn-axis-x'><div></div>"
+        f"<div>{x_labels[0]}</div><div>{x_labels[1]}</div><div>{x_labels[2]}</div></div>"
+        f"<div class='zn-board'>"
+    )
     for r, height in enumerate(["高", "中", "低"]):
         html += f"<div class='zn-axis-y'>{height}</div>"
-        for c in range(3):
+        for c in col_order:
             if count[r, c] == 0:
                 html += "<div class='zn-cell empty'><b>–</b></div>"
                 continue
@@ -3081,13 +3100,13 @@ def _zone_board_html(metric_name, grid, count, ref=None, neutral=False):
             elif ref is not None:
                 if ref[1][r, c]:
                     bg, fg = _compare_color(metric_name, v, ref[0][r, c], r)
-                    extra = f"<i>{v - ref[0][r, c]:+{fmt}}</i>"
+                    extra = f"<i>{v - ref[0][r, c]:+{fmt}}{'%' if is_pct else ''}</i>"
                 else:
                     bg, fg = "#94a3b8", "#111827"
                     extra = "<i>比較なし</i>"
             else:
                 bg, fg = get_color(v, metric_name, row_idx=r, eff_val=v)
-            txt = f"{v:{fmt}}"
+            txt = f"{v:{fmt}}{'%' if is_pct else ''}"
             if is_rate:
                 txt = txt.replace("0.", ".", 1)
             hot = " hot" if best == (r, c) else ""
@@ -3097,22 +3116,22 @@ def _zone_board_html(metric_name, grid, count, ref=None, neutral=False):
             )
     return html + "</div>"
 
-def _build_side(title, df, metric_label):
+def _build_side(title, df, metric_label, hand="右"):
     m_col = _resolve_metric_in_df(df, metric_label)
     vals = pd.Series(dtype=float)
     if m_col is not None and not df.empty:
         vals = _extract_metric_series(df, m_col)
         vals = vals.replace([np.inf, -np.inf], np.nan).dropna()
     if vals.empty:
-        return dict(title=title, avg=None, n=0, grid=None, count=None, sub="")
+        return dict(title=title, avg=None, n=0, grid=None, count=None, sub="", hand=hand)
     grid, count = _zone_stats(df.loc[vals.index], vals)
-    return dict(title=title, avg=vals.mean(), n=len(vals), grid=grid, count=count, sub="")
+    return dict(title=title, avg=vals.mean(), n=len(vals), grid=grid, count=count, sub="", hand=hand)
 
-def _build_group_side(title, df, player_col, players, metric_label):
-    sides = [_build_side(p, df[df[player_col] == p], metric_label) for p in players]
+def _build_group_side(title, df, player_col, players, metric_label, hand="右"):
+    sides = [_build_side(p, df[df[player_col] == p], metric_label, hand=hand) for p in players]
     sides = [s for s in sides if s["avg"] is not None]
     if not sides:
-        return dict(title=title, avg=None, n=0, grid=None, count=None, sub="")
+        return dict(title=title, avg=None, n=0, grid=None, count=None, sub="", hand=hand)
     grids = np.stack([s["grid"] for s in sides])
     counts = np.stack([s["count"] for s in sides])
     members = (counts > 0).sum(axis=0)
@@ -3126,6 +3145,7 @@ def _build_group_side(title, df, player_col, players, metric_label):
         grid=grid,
         count=counts.sum(axis=0),
         sub=f"{len(sides)}名",
+        hand=hand,
     )
 
 def _top_players(df, player_col, metric_label, size=5):
@@ -3151,27 +3171,30 @@ def _top_players(df, player_col, metric_label, size=5):
 
 def _zone_panel_html(side, metric_label, ref=None, neutral=False, lead=False):
     title = _esc(side["title"])
+    hand = side.get("hand", "右")
     if side["avg"] is None:
         return (
-            f"<div class='zn-panel'><div class='zn-title'>{title}</div>"
+            f"<div class='zn-panel'><div class='zn-title'>{title}（{hand}打）</div>"
             f"<div class='zn-none'>該当データがありません</div></div>"
         )
     lead_badge = "<span class='zn-lead'>LEAD</span>" if lead else ""
     sub = f"{side['sub']}・" if side["sub"] else ""
+    unit_suffix = "%" if "ミート力" in metric_label else ""
     return (
         f"<div class='zn-panel{' lead' if lead else ''}'>"
-        f"<div class='zn-title'><span>{title}</span>{lead_badge}</div>"
-        f"<div class='zn-avg'><small>Average</small><b>{side['avg']:{_metric_fmt(metric_label)}}</b>"
+        f"<div class='zn-title'><span>{title}（{hand}打）</span>{lead_badge}</div>"
+        f"<div class='zn-avg'><small>Average</small><b>{side['avg']:{_metric_fmt(metric_label)}}{unit_suffix}</b>"
         f"<span>{sub}n={side['n']}</span></div>"
-        f"{_zone_board_html(metric_label, side['grid'], side['count'], ref, neutral)}</div>"
+        f"{_zone_board_html(metric_label, side['grid'], side['count'], ref, neutral, hand=hand)}</div>"
     )
 
 def _compare_frame_html(left, right, metric_label, right_is_base=False):
     both = left["avg"] is not None and right["avg"] is not None
     leads, diff_html = [False, False], ""
+    unit_suffix = "%" if "ミート力" in metric_label else ""
     if both:
         diff = left["avg"] - right["avg"]
-        diff_html = f"<span class='zn-diff'>差 {diff:+{_metric_fmt(metric_label)}}</span>"
+        diff_html = f"<span class='zn-diff'>差 {diff:+{_metric_fmt(metric_label)}}{unit_suffix}</span>"
         a, b = _goodness(metric_label, left["avg"]), _goodness(metric_label, right["avg"])
         fmt = _metric_fmt(metric_label)
         tie = f"{left['avg']:{fmt}}" == f"{right['avg']:{fmt}}"
@@ -3243,16 +3266,19 @@ def render_compare_tab(db_df, db_game, model, login_player=None):
                 p_game = latest_days(
                     calculate_xwoba_xba_df(p_game, model), g_pcol, PERIOD_DAYS[period]
                 )
+        p_hand = PLAYER_HANDS.get(target_player, "右")
         st.markdown(
-            f"<div class='zn-vs'>{_player_face_html(target_player, 'PRACTICE 練習')}"
+            f"<div class='zn-vs'>{_player_face_html(target_player, f'PRACTICE 練習（{p_hand}打）')}"
             f"<div class='zn-vsmark'>VS</div>"
-            f"{_player_face_html(target_player, 'GAME 試合', 'r')}</div>" + LEGEND_HTML,
+            f"{_player_face_html(target_player, f'GAME 試合（{p_hand}打）', 'r')}</div>" + LEGEND_HTML,
             unsafe_allow_html=True,
         )
 
         def frame(label):
             return _compare_frame_html(
-                _build_side("練習", p_prac, label), _build_side("試合", p_game, label), label
+                _build_side("練習", p_prac, label, hand=p_hand),
+                _build_side("試合", p_game, label, hand=p_hand),
+                label,
             )
 
         fixed_labels = [
@@ -3300,13 +3326,14 @@ def render_compare_tab(db_df, db_game, model, login_player=None):
 
     # レイアウト：名前＋写真 ｜ 6項目図 ｜ VS ｜ 6項目図 ｜ 名前＋写真
     labels_a, scores_a = _calc_hex_scores_for_player(df_all, player_col, player_a)
+    hand_a = PLAYER_HANDS.get(player_a, "右")
     if opp_type == "他の選手":
         labels_b, scores_b = _calc_hex_scores_for_player(df_all, player_col, player_b)
         b_name, b_icon = player_b, "⚾"
+        hand_b = PLAYER_HANDS.get(player_b, "右")
         b_uri = _fetch_photo_data_uri(_get_player_photo_url(player_b))
     elif opp_type == "Team Average":
-        scores_b = []
-        labels_b = []
+        scores_b, labels_b = [], []
         for key, label, mode in OV_HEX_SPECS:
             col = _resolve_col(df_all.columns, key)
             if col is None:
@@ -3318,12 +3345,11 @@ def render_compare_tab(db_df, db_game, model, login_player=None):
                 val = _to_num(df_all[col]).groupby(df_all[player_col]).mean().mean()
             labels_b.append(label)
             scores_b.append(_score_value_by_color_rule(val, mode))
-        b_name, b_icon, b_uri = "Team Average", "👥", ""
+        b_name, b_icon, hand_b, b_uri = "Team Average", "👥", hand_a, ""
     else:
         top = _top_players(df_all, player_col, target_metric)
         top_df = df_all[df_all[player_col].isin(top)] if top else df_all
-        scores_b = []
-        labels_b = []
+        scores_b, labels_b = [], []
         for key, label, mode in OV_HEX_SPECS:
             col = _resolve_col(top_df.columns, key)
             if col is None:
@@ -3335,13 +3361,13 @@ def render_compare_tab(db_df, db_game, model, login_player=None):
                 val = _to_num(top_df[col]).groupby(top_df[player_col]).mean().mean()
             labels_b.append(label)
             scores_b.append(_score_value_by_color_rule(val, mode))
-        b_name, b_icon, b_uri = f"Team Top{len(top) or 5}", "🏆", ""
+        b_name, b_icon, hand_b, b_uri = f"Team Top{len(top) or 5}", "🏆", hand_a, ""
 
     a_uri = _fetch_photo_data_uri(_get_player_photo_url(player_a))
     col_a_p, col_a_h, col_vs, col_b_h, col_b_p = st.columns([1.0, 1.8, 0.45, 1.8, 1.0], vertical_alignment="center")
     with col_a_p:
         media_a = f"<img src='{a_uri}' class='cmp-player-photo'/>" if a_uri else "<div class='cmp-player-empty'>⚾</div>"
-        st.markdown(f"<div class='cmp-player-box'><div class='cmp-player-name'>{_esc(player_a)}</div>{media_a}</div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='cmp-player-box'><div class='cmp-player-name'>{_esc(player_a)}（{hand_a}打）</div>{media_a}</div>", unsafe_allow_html=True)
     with col_a_h:
         st.plotly_chart(
             _build_mini_hex_fig(labels_a, scores_a, line_color="#ef4444", fill_color="rgba(239,68,68,0.28)", height=230),
@@ -3360,19 +3386,20 @@ def render_compare_tab(db_df, db_game, model, login_player=None):
         )
     with col_b_p:
         media_b = f"<img src='{b_uri}' class='cmp-player-photo b'/>" if b_uri else f"<div class='cmp-player-empty'>{b_icon}</div>"
-        st.markdown(f"<div class='cmp-player-box'><div class='cmp-player-name'>{_esc(b_name)}</div>{media_b}</div>", unsafe_allow_html=True)
+        b_label = f"{b_name}（{hand_b}打）" if opp_type == "他の選手" else b_name
+        st.markdown(f"<div class='cmp-player-box'><div class='cmp-player-name'>{_esc(b_label)}</div>{media_b}</div>", unsafe_allow_html=True)
 
-    left = _build_side(player_a, df_all[df_all[player_col] == player_a], target_metric)
+    left = _build_side(player_a, df_all[df_all[player_col] == player_a], target_metric, hand=hand_a)
     note = ""
     if opp_type == "他の選手":
-        right = _build_side(player_b, df_all[df_all[player_col] == player_b], target_metric)
+        right = _build_side(player_b, df_all[df_all[player_col] == player_b], target_metric, hand=hand_b)
     elif opp_type == "Team Average":
         right = _build_group_side(
-            "Team Average", df_all, player_col, practice_players, target_metric
+            "Team Average", df_all, player_col, practice_players, target_metric, hand=hand_a
         )
     else:
         top = _top_players(df_all, player_col, target_metric)
-        right = _build_group_side("Team Top5", df_all, player_col, top, target_metric)
+        right = _build_group_side("Team Top5", df_all, player_col, top, target_metric, hand=hand_a)
         note = (
             "Top5: " + " ／ ".join(top)
             if top
@@ -3391,8 +3418,9 @@ def render_compare_tab(db_df, db_game, model, login_player=None):
 # =========================================================
 GAME_MAIN_METRICS = ["バットスピード", "スイング時間", "アッパースイング度"]
 
-def _game_card_html(metric, player_df, team_df, player_col, view_mode):
+def _game_card_html(metric, player_df, team_df, player_col, view_mode, hand="右"):
     fmt = _metric_fmt(metric)
+    unit_suffix = "%" if "ミート力" in metric else ""
 
     def part(df, mode):
         if mode == "0,1ストライク":
@@ -3407,26 +3435,26 @@ def _game_card_html(metric, player_df, team_df, player_col, view_mode):
         ("0,1ストライク", "0,1ストライク", "linear-gradient(145deg,#1d4ed8,#0f172a)"),
         ("2ストライク", "2ストライク", "linear-gradient(145deg,#b91c1c,#0f172a)"),
     ]:
-        mine = _build_side("", part(player_df, mode), metric)
+        mine = _build_side("", part(player_df, mode), metric, hand=hand)
         team_part = part(team_df, mode)
         team = _build_group_side(
-            "", team_part, player_col, team_part[player_col].dropna().unique(), metric
+            "", team_part, player_col, team_part[player_col].dropna().unique(), metric, hand=hand
         )
-        avg_txt = f"{mine['avg']:{fmt}}" if mine["avg"] is not None else "-"
-        team_txt = f"{team['avg']:{fmt}}" if team["avg"] is not None else "-"
+        avg_txt = f"{mine['avg']:{fmt}}{unit_suffix}" if mine["avg"] is not None else "-"
+        team_txt = f"{team['avg']:{fmt}}{unit_suffix}" if team["avg"] is not None else "-"
         minis += (
             f"<div class='zn-mini' style='background:{bg}'><div class='t'>{title}</div>"
             f"<div class='v'>{avg_txt}</div><div class='s'>Team {team_txt}</div>"
             f"<div class='s'>n={mine['n']}</div></div>"
         )
-    shown = _build_side("", part(player_df, view_mode), metric)
+    shown = _build_side("", part(player_df, view_mode), metric, hand=hand)
     board = (
-        _zone_board_html(metric, shown["grid"], shown["count"])
+        _zone_board_html(metric, shown["grid"], shown["count"], hand=hand)
         if shown["avg"] is not None
         else "<div class='zn-none'>該当データがありません</div>"
     )
     return (
-        f"<div class='zn-frame'><div class='zn-head'><span class='zn-name'>📊 {_esc(metric)}</span>"
+        f"<div class='zn-frame'><div class='zn-head'><span class='zn-name'>📊 {_esc(metric)}（{hand}打・捕手目線）</span>"
         f"<span class='zn-diff'>{_esc(view_mode)}</span></div>"
         f"<div class='zn-minis'>{minis}</div>{board}</div>"
     )
@@ -3462,7 +3490,7 @@ def render_game_tab(db_game, model, target_player):
     st.markdown(
         f"<div class='zn-vs' style='justify-content:space-between'>"
         f"{_player_face_html(target_player, 'GAME 試合')}"
-        f"<div style='font-size:.75rem;opacity:.85;text-align:right'>{hand}打者の視点<br>"
+        f"<div style='font-size:.75rem;opacity:.85;text-align:right'>{hand}打者の視点（捕手目線）<br>"
         f"選手の切り替えは左上の「☰」から</div></div>",
         unsafe_allow_html=True,
     )
@@ -3525,13 +3553,14 @@ def render_game_tab(db_game, model, target_player):
         for col_ui, m_name in zip(row_cols, row_items):
             vals = _extract_metric_series(mine, m_name).dropna()
             fmt = _metric_fmt(m_name)
+            unit_suffix = "%" if "ミート力" in m_name else ""
             is_time = _is_smaller_better(m_name)
-            avg_txt = f"{vals.mean():{fmt}}" if not vals.empty else "-"
-            max_txt = f"{(vals.min() if is_time else vals.max()):{fmt}}" if not vals.empty else "-"
+            avg_txt = f"{vals.mean():{fmt}}{unit_suffix}" if not vals.empty else "-"
+            max_txt = f"{(vals.min() if is_time else vals.max()):{fmt}}{unit_suffix}" if not vals.empty else "-"
             team_avg, rank, total_p = _compute_team_rank_info(
                 pool, player_col, target_player, m_name, vals.mean() if not vals.empty else np.nan
             )
-            team_txt = f"{team_avg:{fmt}}" if team_avg is not None else "-"
+            team_txt = f"{team_avg:{fmt}}{unit_suffix}" if team_avg is not None else "-"
             rank_txt = f"{rank}/{total_p}" if rank is not None else "-"
             is_open = st.session_state["game_open_metric"] == m_name
             with col_ui:
@@ -3554,7 +3583,7 @@ def render_game_tab(db_game, model, target_player):
         if open_in_row:
             m_open = open_in_row[0]
             st.markdown(
-                f"<div class='zn-row one'>{_game_card_html(m_open, mine, pool, player_col, view_mode)}</div>",
+                f"<div class='zn-row one'>{_game_card_html(m_open, mine, pool, player_col, view_mode, hand=hand)}</div>",
                 unsafe_allow_html=True,
             )
 
