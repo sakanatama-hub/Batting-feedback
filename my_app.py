@@ -3655,7 +3655,7 @@ def render_admin_meat_table_tab(db_df, db_game, selected_year):
     valid["_over"] = valid["_ratio"] > thresh_ratio
 
     rows = []
-    for player, g in sort_players_by_number(valid[player_col].dropna().unique().tolist()):
+    for player in sort_players_by_number(valid[player_col].dropna().unique().tolist()):
         grp = valid[valid[player_col] == player]
         total_n = len(grp)
         over_grp = grp[grp["_over"]]
