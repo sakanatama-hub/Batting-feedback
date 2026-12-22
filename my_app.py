@@ -1402,17 +1402,32 @@ OV_CSS = """
   background:rgba(36,59,85,.35);border:1px solid rgba(255,255,255,.16)}
 .cb-hero-card{border-radius:16px;padding:14px;background:linear-gradient(135deg,#1e293b,#0f172a);
   border:1px solid rgba(255,255,255,.16);box-shadow:0 6px 18px rgba(0,0,0,.28);height:100%}
-.cb-hero-photo{border-radius:12px;height:250px;width:100%;object-fit:cover;object-position:top;display:block}
-.cb-hero-empty{height:250px;display:flex;align-items:center;justify-content:center;
+.cb-hero-photo{border-radius:12px;height:280px;width:100%;object-fit:cover;object-position:top;display:block}
+.cb-hero-empty{height:280px;display:flex;align-items:center;justify-content:center;
   border-radius:12px;background:rgba(255,255,255,.06);color:#cbd5e1}
 .cb-xba-box{border-radius:16px;padding:22px 24px;background:linear-gradient(135deg,#1d4ed8,#0f172a);
   border:1px solid rgba(255,255,255,.18);color:#fff;height:100%;
-  display:flex;flex-direction:column;justify-content:space-between}
-.cb-xba-val{font-size:3.2rem;font-weight:900;line-height:1.05;margin:8px 0}
-.cb-grid-head{border-radius:12px;padding:10px 12px;margin-bottom:6px;
-  background:rgba(30,41,59,.92);border:1px solid rgba(255,255,255,.14);color:#fff}
+  display:flex;flex-direction:column;justify-content:space-between;gap:14px}
+.cb-xba-top{display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap}
+.cb-xba-val{font-size:3.2rem;font-weight:900;line-height:1.05}
+.cb-xba-meta{display:flex;gap:14px;flex-wrap:wrap;font-size:.96rem}
+.cb-xba-chip{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);
+  border-radius:10px;padding:6px 12px}
+.cb-best-rank-box{background:rgba(15,23,42,.65);border:1px solid rgba(251,191,36,.45);
+  border-radius:12px;padding:12px 16px;display:flex;justify-content:space-between;
+  align-items:center;gap:12px;flex-wrap:wrap}
+.cb-best-rank-badge{background:linear-gradient(135deg,#f59e0b,#d97706);color:#111827;
+  font-weight:900;font-size:.95rem;padding:4px 12px;border-radius:999px}
+.cb-grid-head{border-radius:12px;padding:12px 14px;margin-bottom:6px;
+  background:linear-gradient(135deg,#1e293b,#0f172a);
+  border:1px solid rgba(255,255,255,.16);color:#fff}
+.cb-grid-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .cb-grid-title{font-size:.95rem;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cb-grid-stats{display:flex;justify-content:space-between;gap:6px;font-size:.82rem;margin-top:4px;flex-wrap:wrap}
+.cb-grid-avg{font-size:1.55rem;font-weight:900;color:#fbbf24;white-space:nowrap;line-height:1.1}
+.cb-grid-stats{display:flex;justify-content:space-between;gap:6px 10px;font-size:.82rem;
+  margin-top:8px;padding-top:7px;border-top:1px solid rgba(255,255,255,.12);flex-wrap:wrap}
+.cb-grid-rank{background:rgba(59,130,246,.28);border:1px solid rgba(96,165,250,.5);
+  border-radius:6px;padding:1px 7px;font-weight:700;color:#bfdbfe}
 </style>
 """
 
@@ -1933,13 +1948,19 @@ def _prepare_player_course_df(db_df, model, player_col, selected_player):
     all_possible_conds = sorted(df_copy[cond_col].unique().tolist())
     pdf = df_copy[df_copy[player_col] == selected_player].copy()
     if pdf.empty:
-        return cond_col, all_possible_conds, pdf
+        return cond_col, all_possible_conds, pdf, df_copy
     pdf = calculate_xwoba_xba_df(pdf, model)
     pdf["Date_Only_Str"] = (
         pdf["DateTime"].astype(str).str.extract(r"(\d{4}-\d{2}-\d{2})")[0]
     )
     pdf["Date_Only"] = pd.to_datetime(pdf["Date_Only_Str"], errors="coerce").dt.date
-    return cond_col, all_possible_conds, pdf
+
+    all_df = calculate_xwoba_xba_df(df_copy, model)
+    all_df["Date_Only_Str"] = (
+        all_df["DateTime"].astype(str).str.extract(r"(\d{4}-\d{2}-\d{2})")[0]
+    )
+    all_df["Date_Only"] = pd.to_datetime(all_df["Date_Only_Str"], errors="coerce").dt.date
+    return cond_col, all_possible_conds, pdf, all_df
 
 
 def _get_valid_metrics(pdf):
@@ -1987,7 +2008,34 @@ def _extract_metric_series(vdf, metric_name):
     return pd.to_numeric(vdf[metric_name], errors="coerce")
 
 
-def _build_zone_heatmap_fig(vdf, metric_name, vals_series, height=340, font_size=11):
+def _compute_team_rank_info(all_vdf, player_col, selected_player, metric_name, player_avg):
+    """同条件・同期間のチーム内選手平均から、チーム平均と順位（/人数）を返す。"""
+    if (
+        all_vdf is None
+        or all_vdf.empty
+        or metric_name not in all_vdf.columns
+        or pd.isna(player_avg)
+    ):
+        return None, None, None
+    tmp = all_vdf.copy()
+    tmp["_mval"] = _extract_metric_series(tmp, metric_name)
+    tmp = tmp.dropna(subset=["_mval"])
+    if tmp.empty:
+        return None, None, None
+    p_means = tmp.groupby(player_col)["_mval"].mean().dropna()
+    if p_means.empty:
+        return None, None, None
+    team_avg = float(p_means.mean())
+    smaller = _is_smaller_better(metric_name)
+    if selected_player in p_means.index:
+        val = float(p_means.loc[selected_player])
+        rank = int((p_means < val).sum()) + 1 if smaller else int((p_means > val).sum()) + 1
+    else:
+        rank = int((p_means < player_avg).sum()) + 1 if smaller else int((p_means > player_avg).sum()) + 1
+    return team_avg, rank, int(len(p_means))
+
+
+def _build_zone_heatmap_fig(vdf, metric_name, vals_series, height=440, font_size=15):
     fig_heat = go.Figure()
     fig_heat.add_shape(
         type="rect",
@@ -2091,7 +2139,7 @@ def _build_zone_heatmap_fig(vdf, metric_name, vals_series, height=340, font_size
                 y0=y0,
                 y1=y1,
                 fillcolor=color,
-                line=dict(color="#222", width=1),
+                line=dict(color="#222", width=1.2),
             )
             if grid_count[r, c] > 0:
                 v_max, v_min, v_cnt = (
@@ -2099,10 +2147,13 @@ def _build_zone_heatmap_fig(vdf, metric_name, vals_series, height=340, font_size
                     grid_min[r, c],
                     int(grid_count[r, c]),
                 )
+                txt = f"{val_h:{fmt}}"
+                if "xwOBA" in metric_name or "xBA" in metric_name:
+                    txt = txt.replace("0.", ".")
                 fig_heat.add_annotation(
                     x=(x0 + x1) / 2,
                     y=(y0 + y1) / 2,
-                    text=f"{val_h:{fmt}}",
+                    text=txt,
                     showarrow=False,
                     font=dict(size=font_size, color=f_color, weight="bold"),
                 )
@@ -2117,7 +2168,7 @@ def _build_zone_heatmap_fig(vdf, metric_name, vals_series, height=340, font_size
                         text=[hover_label],
                         hoverinfo="text",
                         mode="markers",
-                        marker=dict(color="rgba(0,0,0,0)", size=22),
+                        marker=dict(color="rgba(0,0,0,0)", size=24),
                         showlegend=False,
                     )
                 )
@@ -2127,14 +2178,14 @@ def _build_zone_heatmap_fig(vdf, metric_name, vals_series, height=340, font_size
         x1=z_x_start + 4 * grid_side,
         y0=z_y_start + grid_side,
         y1=z_y_start + 4 * grid_side,
-        line=dict(color="red", width=3),
+        line=dict(color="red", width=3.5),
         layer="above",
     )
     fig_heat.update_layout(
         height=height,
-        xaxis=dict(range=[-320, 320], visible=False),
-        yaxis=dict(range=[-40, 520], visible=False),
-        margin=dict(l=0, r=0, t=4, b=0),
+        xaxis=dict(range=[-305, 305], visible=False),
+        yaxis=dict(range=[10, 480], visible=False),
+        margin=dict(l=0, r=0, t=2, b=0),
     )
     return fig_heat
 
@@ -2221,7 +2272,7 @@ def _build_impact_point_fig(vdf, metric_name, vals_series, hand):
 
 def render_player_course_grid(db_df, model, player_col, selected_player):
     st.markdown(OV_CSS, unsafe_allow_html=True)
-    cond_col, all_possible_conds, pdf = _prepare_player_course_df(
+    cond_col, all_possible_conds, pdf, all_df = _prepare_player_course_df(
         db_df, model, player_col, selected_player
     )
     if pdf.empty:
@@ -2248,9 +2299,17 @@ def render_player_course_grid(db_df, model, player_col, selected_player):
             )
 
     mask = pdf[cond_col].isin(sel_conds)
+    all_mask = all_df[cond_col].isin(sel_conds)
     if isinstance(date_range, (list, tuple)) and len(date_range) == 2:
-        mask &= (pdf["Date_Only"] >= date_range[0]) & (pdf["Date_Only"] <= date_range[1])
+        date_cond = (pdf["Date_Only"] >= date_range[0]) & (
+            pdf["Date_Only"] <= date_range[1]
+        )
+        mask &= date_cond
+        all_mask &= (all_df["Date_Only"] >= date_range[0]) & (
+            all_df["Date_Only"] <= date_range[1]
+        )
     vdf = pdf[mask].copy()
+    all_vdf = all_df[all_mask].copy()
 
     rng_txt = (
         f"{date_range[0]}〜{date_range[1]}"
@@ -2260,7 +2319,41 @@ def render_player_course_grid(db_df, model, player_col, selected_player):
     cond_txt = ", ".join(sel_conds) if sel_conds else "未選択"
     info_col.caption(f"期間: {rng_txt} ／ 条件: {cond_txt} ／ {len(vdf)}スイング")
 
-    # 1. 一番上に選手画像とその横に xBA
+    metrics_list = _get_valid_metrics(vdf) if not vdf.empty else []
+    metric_summaries = []
+    for m_name in metrics_list:
+        vals = _extract_metric_series(vdf, m_name)
+        valid = vals.dropna()
+        if valid.empty:
+            continue
+        is_time = "時間" in m_name
+        avg_val = float(valid.mean())
+        best_val = float(valid.min() if is_time else valid.max())
+        best_lbl = "MIN" if is_time else "MAX"
+        fmt_str = (
+            ".3f"
+            if any(k in m_name for k in ["時間", "手の最大スピード", "xwOBA", "xBA"])
+            else ".1f"
+        )
+        team_avg, rank, total_players = _compute_team_rank_info(
+            all_vdf, player_col, selected_player, m_name, avg_val
+        )
+        metric_summaries.append(
+            {
+                "name": m_name,
+                "vals": vals,
+                "count": int(len(valid)),
+                "avg": avg_val,
+                "best": best_val,
+                "best_lbl": best_lbl,
+                "fmt": fmt_str,
+                "team_avg": team_avg,
+                "rank": rank,
+                "total_players": total_players,
+            }
+        )
+
+    # 1. 一番上に選手画像とその横に xBA（チーム平均・チーム順位・ベスト順位指標）
     hand = PLAYER_HANDS.get(selected_player, "右")
     photo_url = _get_player_photo_url(selected_player)
     uri = _fetch_photo_data_uri(photo_url) if photo_url else ""
@@ -2271,13 +2364,55 @@ def render_player_course_grid(db_df, model, player_col, selected_player):
         else pd.Series(dtype=float)
     )
     if not xba_vals.empty:
-        xba_avg_txt = f"{xba_vals.mean():.3f}"
+        xba_avg = float(xba_vals.mean())
+        xba_avg_txt = f"{xba_avg:.3f}"
         xba_max_txt = f"{xba_vals.max():.3f}"
         xba_cnt_txt = f"{len(xba_vals)} 件"
+        xba_team_avg, xba_rank, xba_total = _compute_team_rank_info(
+            all_vdf, player_col, selected_player, "xBA", xba_avg
+        )
+        xba_team_txt = f"{xba_team_avg:.3f}" if xba_team_avg is not None else "-"
+        xba_rank_txt = (
+            f"{xba_rank}位 / {xba_total}名" if xba_rank is not None else "-"
+        )
     else:
         xba_avg_txt, xba_max_txt, xba_cnt_txt = "-", "-", "0 件"
+        xba_team_txt, xba_rank_txt = "-", "-"
 
-    top_img_col, top_xba_col = st.columns([1.0, 2.2])
+    best_rank_item = None
+    for item in metric_summaries:
+        if item["rank"] is not None:
+            if best_rank_item is None or (
+                item["rank"],
+                -item["count"],
+            ) < (best_rank_item["rank"], -best_rank_item["count"]):
+                best_rank_item = item
+
+    if best_rank_item is not None:
+        br_val_txt = f"{best_rank_item['avg']:{best_rank_item['fmt']}}"
+        br_html = (
+            f"<div class='cb-best-rank-box'>"
+            f"<div>"
+            f"<div style='font-size:.78rem;opacity:.85;'>🏅 チーム内最高順位の指標</div>"
+            f"<div style='font-size:1.15rem;font-weight:800;'>"
+            f"{_esc(best_rank_item['name'])} ： <b>{_esc(br_val_txt)}</b>"
+            f"<span style='font-size:.82rem;opacity:.85;margin-left:8px;'>"
+            f"（チーム平均 {best_rank_item['team_avg']:{best_rank_item['fmt']}}）</span>"
+            f"</div>"
+            f"</div>"
+            f"<div class='cb-best-rank-badge'>"
+            f"チーム {best_rank_item['rank']}位 / {best_rank_item['total_players']}名"
+            f"</div>"
+            f"</div>"
+        )
+    else:
+        br_html = (
+            "<div class='cb-best-rank-box'>"
+            "<div style='font-size:.9rem;opacity:.85;'>🏅 チーム内順位データがありません</div>"
+            "</div>"
+        )
+
+    top_img_col, top_xba_col = st.columns([1.0, 2.35])
     with top_img_col:
         if uri:
             img_html = f"<img src='{uri}' alt='{_esc(selected_player)}' class='cb-hero-photo' />"
@@ -2292,12 +2427,19 @@ def render_player_course_grid(db_df, model, player_col, selected_player):
     with top_xba_col:
         st.markdown(
             f"<div class='cb-xba-box'>"
+            f"<div>"
             f"<div style='font-size:.95rem;font-weight:700;opacity:.92;'>🎯 期待打率（xBA）</div>"
+            f"<div class='cb-xba-top'>"
             f"<div class='cb-xba-val'>{xba_avg_txt}</div>"
-            f"<div style='display:flex;gap:24px;flex-wrap:wrap;font-size:1rem;'>"
-            f"<span>MAX: <b>{xba_max_txt}</b></span>"
-            f"<span>対象スイング数: <b>{xba_cnt_txt}</b></span>"
+            f"<div class='cb-xba-meta'>"
+            f"<span class='cb-xba-chip'>チーム順位: <b>{_esc(xba_rank_txt)}</b></span>"
+            f"<span class='cb-xba-chip'>チーム平均: <b>{_esc(xba_team_txt)}</b></span>"
+            f"<span class='cb-xba-chip'>MAX: <b>{_esc(xba_max_txt)}</b></span>"
+            f"<span class='cb-xba-chip'>対象: <b>{_esc(xba_cnt_txt)}</b></span>"
             f"</div>"
+            f"</div>"
+            f"</div>"
+            f"{br_html}"
             f"</div>",
             unsafe_allow_html=True,
         )
@@ -2306,44 +2448,45 @@ def render_player_course_grid(db_df, model, player_col, selected_player):
         st.warning("⚠️ 一致するデータがありません。")
         return
 
-    # 2. 各指標のコース別ゾーン図（1列3指標ずつ、各図の上に平均・MAX・対象スイング数）
-    st.subheader("📊 指標別コースゾーン（1列3指標）")
-    metrics_list = _get_valid_metrics(vdf)
+    # 2. Index（1列3指標のコース別ゾーン図）
+    st.subheader("Index")
     cols_per_row = 3
-    for i in range(0, len(metrics_list), cols_per_row):
-        row_metrics = metrics_list[i : i + cols_per_row]
-        row_cols = st.columns(cols_per_row)
-        for col_ui, m_name in zip(row_cols, row_metrics):
-            vals = _extract_metric_series(vdf, m_name)
-            valid = vals.dropna()
+    for i in range(0, len(metric_summaries), cols_per_row):
+        row_items = metric_summaries[i : i + cols_per_row]
+        row_cols = st.columns(cols_per_row, gap="medium")
+        for col_ui, item in zip(row_cols, row_items):
+            m_name = item["name"]
+            fmt_str = item["fmt"]
+            avg_txt = f"{item['avg']:{fmt_str}}"
+            best_txt = f"{item['best']:{fmt_str}}"
+            team_txt = (
+                f"{item['team_avg']:{fmt_str}}"
+                if item["team_avg"] is not None
+                else "-"
+            )
+            rank_txt = (
+                f"{item['rank']}位/{item['total_players']}名"
+                if item["rank"] is not None
+                else "-"
+            )
             with col_ui:
-                if valid.empty:
-                    st.info(f"{m_name}: データなし")
-                    continue
-                is_time = "時間" in m_name
-                best_val = valid.min() if is_time else valid.max()
-                best_lbl = "MIN" if is_time else "MAX"
-                fmt_str = (
-                    ".3f"
-                    if any(
-                        k in m_name
-                        for k in ["時間", "手の最大スピード", "xwOBA", "xBA"]
-                    )
-                    else ".1f"
-                )
                 st.markdown(
                     f"<div class='cb-grid-head'>"
-                    f"<div class='cb-grid-title'>{_esc(m_name)}</div>"
+                    f"<div class='cb-grid-top'>"
+                    f"<span class='cb-grid-title'>{_esc(m_name)}</span>"
+                    f"<span class='cb-grid-avg'>平均 {_esc(avg_txt)}</span>"
+                    f"</div>"
                     f"<div class='cb-grid-stats'>"
-                    f"<span>平均 <b>{valid.mean():{fmt_str}}</b></span>"
-                    f"<span>{best_lbl} <b>{best_val:{fmt_str}}</b></span>"
-                    f"<span>件数 <b>{len(valid)}</b></span>"
+                    f"<span>{item['best_lbl']} <b>{_esc(best_txt)}</b></span>"
+                    f"<span>件数 <b>{item['count']}</b></span>"
+                    f"<span>チーム平均 <b>{_esc(team_txt)}</b></span>"
+                    f"<span class='cb-grid-rank'>順位 {_esc(rank_txt)}</span>"
                     f"</div>"
                     f"</div>",
                     unsafe_allow_html=True,
                 )
                 fig_h = _build_zone_heatmap_fig(
-                    vdf, m_name, vals, height=320, font_size=10
+                    vdf, m_name, item["vals"], height=440, font_size=15
                 )
                 st.plotly_chart(
                     fig_h,
@@ -2363,7 +2506,7 @@ def render_player_course_grid(db_df, model, player_col, selected_player):
 
 
 def render_player_angle_speed_tab(db_df, model, player_col, selected_player):
-    cond_col, all_possible_conds, pdf = _prepare_player_course_df(
+    cond_col, all_possible_conds, pdf, _ = _prepare_player_course_df(
         db_df, model, player_col, selected_player
     )
     if pdf.empty:
