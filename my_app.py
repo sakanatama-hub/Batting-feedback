@@ -121,7 +121,11 @@ def _fetch_photo_data_uri(photo_url: str) -> str:
     try:
         resp = requests.get(photo_url, timeout=6)
         if resp.status_code == 200 and resp.content:
-            mime = "image/jpeg" if photo_url.lower().endswith((".jpg", ".jpeg")) else "image/png"
+            mime = (
+                "image/jpeg"
+                if photo_url.lower().endswith((".jpg", ".jpeg"))
+                else "image/png"
+            )
             b64_img = base64.b64encode(resp.content).decode()
             return f"data:{mime};base64,{b64_img}"
     except Exception:
@@ -499,8 +503,20 @@ def get_3x3_grid(df, metric):
         )
     valid = df_c.dropna(subset=["StrikeZoneX", "StrikeZoneY", metric])
     for _, row in valid.iterrows():
-        c = 0 if row["StrikeZoneX"] < SZ_X_TH1 else 1 if row["StrikeZoneX"] <= SZ_X_TH2 else 2
-        r = 0 if row["StrikeZoneY"] > SZ_Y_TH2 else 1 if row["StrikeZoneY"] > SZ_Y_TH1 else 2
+        c = (
+            0
+            if row["StrikeZoneX"] < SZ_X_TH1
+            else 1
+            if row["StrikeZoneX"] <= SZ_X_TH2
+            else 2
+        )
+        r = (
+            0
+            if row["StrikeZoneY"] > SZ_Y_TH2
+            else 1
+            if row["StrikeZoneY"] > SZ_Y_TH1
+            else 2
+        )
         grid[r, c] += row[metric]
         counts[r, c] += 1
         if is_hand:
@@ -534,6 +550,12 @@ HOME_METRICS = [
     ("体の回転によるバットの加速の大きさ", "回転によるバット加速", False, 1, ""),
 ]
 HOME_KPI_LABELS = ["バットスピード", "スイング時間", "打球速度", "xwOBA"]
+HOME_KPI_STYLES = {
+    "バットスピード": ("⚡", "linear-gradient(145deg,#1d4ed8,#0f172a)", "#60a5fa"),
+    "スイング時間": ("⏱️", "linear-gradient(145deg,#0f766e,#0f172a)", "#2dd4bf"),
+    "打球速度": ("🚀", "linear-gradient(145deg,#b91c1c,#0f172a)", "#f87171"),
+    "xwOBA": ("🎯", "linear-gradient(145deg,#b45309,#0f172a)", "#fbbf24"),
+}
 HOME_FIXED_TOP3 = ["バットスピード", "スイング時間", "アッパースイング度"]
 HOME_RANDOM_COUNT = 1
 UPPER_KEY = "アッパースイング度"
@@ -710,7 +732,10 @@ def top3_for(cur, label, meta, min_swings):
     m = meta[label]
     t = player_table(cur, label, m["smaller"], min_swings)
     t = t.sort_values("平均", ascending=m["smaller"]).head(3)
-    rows = [(r["player"], _fmt_val(r["平均"], m["digits"], m["unit"])) for _, r in t.iterrows()]
+    rows = [
+        (r["player"], _fmt_val(r["平均"], m["digits"], m["unit"]))
+        for _, r in t.iterrows()
+    ]
     return rows, "平均" + ("（小さいほど上位）" if m["smaller"] else "")
 
 
@@ -783,6 +808,22 @@ HOME_CSS = """
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hm-hero-title{font-size:2.2rem;font-weight:800;letter-spacing:.02em;
   margin:4px 0 8px;line-height:1.15}
+.hm-kpi-card{position:relative;overflow:hidden;border-radius:16px;padding:16px 18px;
+  color:#fff;border:1px solid rgba(255,255,255,.16);
+  box-shadow:0 8px 20px rgba(0,0,0,.28);min-height:132px;
+  display:flex;flex-direction:column;justify-content:space-between}
+.hm-kpi-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.hm-kpi-label{font-size:.82rem;font-weight:700;letter-spacing:.04em;opacity:.92}
+.hm-kpi-icon{font-size:1.25rem;background:rgba(255,255,255,.14);border-radius:10px;
+  width:34px;height:34px;display:flex;align-items:center;justify-content:center}
+.hm-kpi-val{font-size:1.85rem;font-weight:900;letter-spacing:-.01em;margin:8px 0 6px}
+.hm-kpi-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.hm-kpi-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;
+  border-radius:999px;font-size:.78rem;font-weight:800;background:rgba(0,0,0,.28)}
+.hm-kpi-pill.good{color:#4ade80;border:1px solid rgba(74,222,128,.45)}
+.hm-kpi-pill.bad{color:#fda4af;border:1px solid rgba(253,164,175,.45)}
+.hm-kpi-pill.flat{color:#e2e8f0;border:1px solid rgba(226,232,240,.3)}
+.hm-kpi-cnt{font-size:.74rem;opacity:.82}
 </style>
 """
 
@@ -906,8 +947,14 @@ def render_home_photo_strip(active_players):
     count = min(6, len(candidates))
 
     current_strip = st.session_state.get("home_photo_strip")
-    valid_strip = [p for p in (current_strip or []) if p in candidates and _get_player_photo_url(p)]
-    if len(valid_strip) < count:
+    valid_strip = [
+        p
+        for p in (current_strip or [])
+        if p in candidates and _get_player_photo_url(p)
+    ]
+    if len(valid_strip) < count or st.session_state.pop(
+        "_shuffle_home_strip", False
+    ):
         valid_strip = _pick_random_players(candidates, count, current_strip)
         st.session_state["home_photo_strip"] = valid_strip
 
@@ -920,14 +967,6 @@ def render_home_photo_strip(active_players):
         return
 
     with st.container(border=True):
-        top_l, top_r = st.columns([8, 1.5])
-        with top_r:
-            if st.button("🔀 入れ替え", key="home_photo_shuffle", use_container_width=True):
-                st.session_state["home_photo_strip"] = _pick_random_players(
-                    candidates, count, valid_strip
-                )
-                st.rerun()
-
         cols = st.columns(len(shown))
         for idx, (col, (p, uri)) in enumerate(zip(cols, shown)):
             with col:
@@ -1040,24 +1079,46 @@ def render_home_tab(db_df, model, is_admin=False):
     ticker_html = build_ticker(latest_recs, hot, meta, day_label)
     if ticker_html:
         st.markdown(ticker_html, unsafe_allow_html=True)
+
     st.subheader("Team Average")
-    st.caption("チーム値＝選手ごとの平均の平均。矢印は直前の同じ長さの期間との比較です。")
+    st.caption(
+        f"チーム値＝選手ごとの平均の平均（{period}）。バッジは直前同期間との比較です。"
+    )
     kpi_labels = [l for l in HOME_KPI_LABELS if l in meta] or list(meta)[:4]
     cols = st.columns(len(kpi_labels))
     for col, label in zip(cols, kpi_labels):
         m = meta[label]
         now_v = team_value(cur, label)
         old_v = team_value(prv, label) if not prv.empty else np.nan
-        delta = None
+        icon, bg_grad, accent = HOME_KPI_STYLES.get(
+            label, ("📊", "linear-gradient(145deg,#243b55,#0f172a)", "#60a5fa")
+        )
+        n_players = int(cur.dropna(subset=[label])["player"].nunique())
         if pd.notna(now_v) and pd.notna(old_v):
-            delta = f"{now_v - old_v:+.{m['digits']}f}"
+            diff = now_v - old_v
+            is_good = (diff < 0) if m["smaller"] else (diff > 0)
+            arrow = "▼" if diff < 0 else ("▲" if diff > 0 else "•")
+            pill_cls = "good" if is_good else ("bad" if diff != 0 else "flat")
+            pill_txt = f"{arrow} {diff:+.{m['digits']}f}"
+        else:
+            pill_cls = "flat"
+            pill_txt = "比較なし"
         with col:
-            st.metric(
-                f"{label}（チーム平均）",
-                _fmt_val(now_v, m["digits"], m["unit"]),
-                delta=delta,
-                delta_color="inverse" if m["smaller"] else "normal",
+            st.markdown(
+                f"<div class='hm-kpi-card' style='background:{bg_grad};border-top:4px solid {accent}'>"
+                f"<div class='hm-kpi-top'>"
+                f"<span class='hm-kpi-label'>{_esc(label)}</span>"
+                f"<span class='hm-kpi-icon'>{icon}</span>"
+                f"</div>"
+                f"<div class='hm-kpi-val'>{_esc(_fmt_val(now_v, m['digits'], m['unit']))}</div>"
+                f"<div class='hm-kpi-foot'>"
+                f"<span class='hm-kpi-pill {pill_cls}'>{_esc(pill_txt)}</span>"
+                f"<span class='hm-kpi-cnt'>{n_players}名集計</span>"
+                f"</div>"
+                f"</div>",
+                unsafe_allow_html=True,
             )
+
     st.subheader("Ranking")
     st.caption(
         f"集計期間: {period}（平均で順位付け・{int(min_sw)}スイング以上）。右端は更新するたびに入れ替わるランダム指標です。"
@@ -1080,6 +1141,7 @@ def render_home_tab(db_df, model, is_admin=False):
             st.markdown(
                 top3_card(label, sub, rows, label in rand), unsafe_allow_html=True
             )
+
     with st.expander("📋 全選手のランキング（指標を選んで見る）"):
         r1, r2 = st.columns([3, 2])
         with r1:
@@ -1124,6 +1186,7 @@ def render_home_tab(db_df, model, is_admin=False):
             for c in ["平均", "ベスト"]:
                 show[c] = show[c].map(lambda v: _fmt_val(v, m["digits"]))
             st.dataframe(show, hide_index=True, use_container_width=True)
+
     st.subheader("Topix")
     st.caption("週（月曜始まり）ごとの平均で1位を判定。データのある週だけを数えます。")
     if hot_cards:
@@ -1139,56 +1202,142 @@ def render_home_tab(db_df, model, is_admin=False):
         st.info(
             "週ごとの1位を判定できるデータがまだ足りません（2名以上が基準スイング数を満たした週が必要です）。"
         )
-    st.subheader(f"Transition（{rank_label}）")
-    wk = (
-        tidy.dropna(subset=[rank_label])
-        .groupby(["Week", "player"])[rank_label]
-        .agg(["mean", "count"])
-        .reset_index()
+
+    st.subheader("Transition")
+    st.caption(
+        "バットスピード・スイング時間・アッパースイング角度（理想範囲的中率）の週別推移です。"
     )
-    wk = wk[wk["count"] >= int(min_sw)]
-    if wk.empty:
-        st.info("推移を描けるデータがありません。")
-    else:
-        agg_best = "min" if m["smaller"] else "max"
-        trend = (
-            wk.groupby("Week")["mean"]
-            .agg(チーム平均="mean", チーム内ベスト週平均=agg_best)
-            .reset_index()
-        )
-        fig_t = go.Figure()
-        fig_t.add_trace(
-            go.Scatter(
-                x=trend["Week"],
-                y=trend["チーム内ベスト週平均"],
-                name="チーム内トップ(週平均)",
-                line=dict(color="#FF4B4B", width=3),
-                mode="lines+markers",
-            )
-        )
-        fig_t.add_trace(
-            go.Scatter(
-                x=trend["Week"],
-                y=trend["チーム平均"],
-                name="チーム平均",
-                line=dict(color="#0068C9", width=3, dash="dot"),
-                mode="lines+markers",
-            )
-        )
-        fig_t.update_layout(
-            height=340,
-            margin=dict(l=20, r=20, t=20, b=20),
-            hovermode="x unified",
-            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
-        )
-        st.plotly_chart(fig_t, use_container_width=True)
+    tr_cols = st.columns(3)
+    tr_specs = [
+        ("バットスピード", "#FF4B4B", "km/h"),
+        ("スイング時間", "#10B981", "秒"),
+        ("アッパースイング角度", "#F59E0B", "%"),
+    ]
+    for col_ui, (tr_title, line_color, unit_lbl) in zip(tr_cols, tr_specs):
+        with col_ui:
+            st.markdown(f"**{tr_title}**")
+            if tr_title == "アッパースイング角度":
+                if "_upper" not in tidy.columns:
+                    st.info("アッパースイング角度データがありません。")
+                    continue
+                tmp_u = tidy.assign(hit=upper_hit_series(tidy)).dropna(subset=["hit"])
+                wk_u = (
+                    tmp_u.groupby(["Week", "player"])["hit"]
+                    .agg(["mean", "count"])
+                    .reset_index()
+                )
+                wk_u = wk_u[wk_u["count"] >= int(min_sw)]
+                if wk_u.empty:
+                    st.info("推移を描けるデータがありません。")
+                    continue
+                trend_u = (
+                    wk_u.groupby("Week")["mean"]
+                    .agg(チーム平均="mean", トップ週平均="max")
+                    .reset_index()
+                )
+                fig_u = go.Figure()
+                fig_u.add_trace(
+                    go.Scatter(
+                        x=trend_u["Week"],
+                        y=trend_u["トップ週平均"] * 100,
+                        name="トップ(週平均)",
+                        line=dict(color=line_color, width=3),
+                        mode="lines+markers",
+                    )
+                )
+                fig_u.add_trace(
+                    go.Scatter(
+                        x=trend_u["Week"],
+                        y=trend_u["チーム平均"] * 100,
+                        name="チーム平均",
+                        line=dict(color="#60A5FA", width=2.5, dash="dot"),
+                        mode="lines+markers",
+                    )
+                )
+                fig_u.update_layout(
+                    height=280,
+                    margin=dict(l=10, r=10, t=10, b=10),
+                    hovermode="x unified",
+                    yaxis=dict(ticksuffix="%", rangemode="tozero"),
+                    legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+                )
+                st.plotly_chart(
+                    fig_u,
+                    use_container_width=True,
+                    config={"displayModeBar": False},
+                    key="home_tr_upper",
+                )
+            else:
+                if tr_title not in meta:
+                    st.info(f"{tr_title} のデータがありません。")
+                    continue
+                m_tr = meta[tr_title]
+                wk = (
+                    tidy.dropna(subset=[tr_title])
+                    .groupby(["Week", "player"])[tr_title]
+                    .agg(["mean", "count"])
+                    .reset_index()
+                )
+                wk = wk[wk["count"] >= int(min_sw)]
+                if wk.empty:
+                    st.info("推移を描けるデータがありません。")
+                    continue
+                agg_best = "min" if m_tr["smaller"] else "max"
+                trend = (
+                    wk.groupby("Week")["mean"]
+                    .agg(チーム平均="mean", トップ週平均=agg_best)
+                    .reset_index()
+                )
+                fig_t = go.Figure()
+                fig_t.add_trace(
+                    go.Scatter(
+                        x=trend["Week"],
+                        y=trend["トップ週平均"],
+                        name="トップ(週平均)",
+                        line=dict(color=line_color, width=3),
+                        mode="lines+markers",
+                    )
+                )
+                fig_t.add_trace(
+                    go.Scatter(
+                        x=trend["Week"],
+                        y=trend["チーム平均"],
+                        name="チーム平均",
+                        line=dict(color="#60A5FA", width=2.5, dash="dot"),
+                        mode="lines+markers",
+                    )
+                )
+                fig_t.update_layout(
+                    height=280,
+                    margin=dict(l=10, r=10, t=10, b=10),
+                    hovermode="x unified",
+                    yaxis=dict(rangemode="tozero"),
+                    legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+                )
+                st.plotly_chart(
+                    fig_t,
+                    use_container_width=True,
+                    config={"displayModeBar": False},
+                    key=f"home_tr_{tr_title}",
+                )
 
 
 # =========================================================
 # 👤 個人分析 ＞ 全項目一覧（改修版）
 # =========================================================
 OV_KEYWORDS = [
-    "スコア", "速度", "角度", "効率", "パワー", "時間", "スピード", "飛距離", "G)", "度", "xwOBA", "xBA",
+    "スコア",
+    "速度",
+    "角度",
+    "効率",
+    "パワー",
+    "時間",
+    "スピード",
+    "飛距離",
+    "G)",
+    "度",
+    "xwOBA",
+    "xBA",
 ]
 OV_EXCLUDED_METRICS = [
     "オンプレーンスコア",
@@ -1211,9 +1360,19 @@ OV_HEX_SPECS = [
 OV_DIGITS3 = ["時間", "手の最大スピード", "xwOBA", "xBA"]
 OV_NO_BEST = ["角度", "方向", "アッパー"]
 OV_COLOR_RULES = [
-    "xwOBA", "xBA", "バット角度", "バットの角度", "打球方向", "飛距離", "打球角度",
-    "打球速度", "手の最大スピード", "パワー", "体の回転によるバットの加速の大きさ",
-    "バットスピード", "スイング時間",
+    "xwOBA",
+    "xBA",
+    "バット角度",
+    "バットの角度",
+    "打球方向",
+    "飛距離",
+    "打球角度",
+    "打球速度",
+    "手の最大スピード",
+    "パワー",
+    "体の回転によるバットの加速の大きさ",
+    "バットスピード",
+    "スイング時間",
 ]
 OV_CSS = """
 <style>
@@ -1537,13 +1696,16 @@ def render_player_overview(db_df, model, player):
             period = st.selectbox(
                 "📅 期間",
                 ["直近7日", "直近30日", "全期間"],
-                index=["直近7日", "直近30日", "全期間"].index(st.session_state["ov_period"]),
+                index=["直近7日", "直近30日", "全期間"].index(
+                    st.session_state["ov_period"]
+                ),
                 key="ov_period",
             )
             sel_conds = st.multiselect(
                 "打撃条件",
                 conds,
-                default=[c for c in st.session_state["ov_conds"] if c in conds] or conds,
+                default=[c for c in st.session_state["ov_conds"] if c in conds]
+                or conds,
                 key="ov_conds",
             )
     if not sel_conds:
@@ -1642,7 +1804,9 @@ def render_player_overview(db_df, model, player):
                     key=f"ov_spark_{key}",
                 )
 
-    others = [m for m in metrics if m not in key_used and not _is_excluded_ov_metric(m)]
+    others = [
+        m for m in metrics if m not in key_used and not _is_excluded_ov_metric(m)
+    ]
     st.subheader("📋 その他の全項目")
     st.caption("項目ブロックを押すと下に推移グラフが開きます。もう一度押すと閉じます。")
     cols_per_row = 4
@@ -1789,7 +1953,11 @@ else:
         "📝 データ登録",
         "🏟️ 試合分析",
     )
-    PAGES = [P_HOME, P_PERSONAL, P_COMPARE] + ([P_REGISTER] if is_admin else []) + [P_GAME]
+    PAGES = (
+        [P_HOME, P_PERSONAL, P_COMPARE]
+        + ([P_REGISTER] if is_admin else [])
+        + [P_GAME]
+    )
 
     existing_players_sb = []
     if not db_df.empty:
@@ -1808,16 +1976,24 @@ else:
         if target_page in PAGES:
             st.session_state["nav_page"] = target_page
         if target_player:
-            resolved_player = _resolve_player_option(target_player, existing_players_sb)
+            resolved_player = _resolve_player_option(
+                target_player, existing_players_sb
+            )
             st.session_state["_sel_player"] = resolved_player
             st.session_state["sidebar_personal_player"] = (
                 resolved_player if resolved_player in options_sb else options_sb[0]
             )
         st.session_state["p_view"] = "全項目一覧"
 
-    if "nav_page" not in st.session_state or st.session_state["nav_page"] not in PAGES:
+    if (
+        "nav_page" not in st.session_state
+        or st.session_state["nav_page"] not in PAGES
+    ):
         st.session_state["nav_page"] = P_HOME
-    if "sidebar_personal_player" not in st.session_state or st.session_state["sidebar_personal_player"] not in options_sb:
+    if (
+        "sidebar_personal_player" not in st.session_state
+        or st.session_state["sidebar_personal_player"] not in options_sb
+    ):
         prev_sel = st.session_state.get("_sel_player")
         st.session_state["sidebar_personal_player"] = (
             prev_sel if prev_sel in options_sb else options_sb[0]
@@ -1840,6 +2016,11 @@ else:
                 st.session_state["_sel_player"] = chosen_sb
             else:
                 st.session_state["_sel_player"] = None
+
+    # ページが切り替わるたびにホーム上部のランダム選手を自動再抽選
+    if st.session_state.get("_last_nav_page") != page:
+        st.session_state["_last_nav_page"] = page
+        st.session_state["_shuffle_home_strip"] = True
 
     # ---------------------------------------------------------
     # タブ0：ホーム
@@ -1879,7 +2060,9 @@ else:
                 if not pdf.empty:
                     pdf = calculate_xwoba_xba_df(pdf, knn_model)
                     pdf["Date_Only_Str"] = (
-                        pdf["DateTime"].astype(str).str.extract(r"(\d{4}-\d{2}-\d{2})")[0]
+                        pdf["DateTime"]
+                        .astype(str)
+                        .str.extract(r"(\d{4}-\d{2}-\d{2})")[0]
                     )
                     pdf["Date_Only"] = pd.to_datetime(
                         pdf["Date_Only_Str"], errors="coerce"
@@ -2284,9 +2467,7 @@ else:
                                     )
                                     .reset_index()
                                 )
-                                grouped_valid = grouped[
-                                    grouped["count"] > 0
-                                ].copy()
+                                grouped_valid = grouped[grouped["count"] > 0].copy()
                                 if not grouped_valid.empty:
                                     (
                                         r_list,
@@ -2338,9 +2519,7 @@ else:
                                             val_str = val_str.replace("0.", ".")
                                         text_val.append(val_str)
                                     is_time = "時間" in target_metric
-                                    colorscale = (
-                                        "YlOrRd_r" if is_time else "YlOrRd"
-                                    )
+                                    colorscale = "YlOrRd_r" if is_time else "YlOrRd"
                                     if "xBA" in target_metric:
                                         cmin_val, cmax_val = 0.0, 0.6
                                     elif "xwOBA" in target_metric:
@@ -2536,7 +2715,8 @@ else:
                                 pdf_for_graph[target_metric], errors="coerce"
                             )
                         pdf_for_graph["Month_Name"] = (
-                            pd.to_datetime(pdf_for_graph["Date_Only"]).dt.month.astype(str)
+                            pd.to_datetime(pdf_for_graph["Date_Only"])
+                            .dt.month.astype(str)
                             + "月"
                         )
                         pdf_for_graph["Month_Sort"] = pd.to_datetime(
@@ -2683,6 +2863,7 @@ else:
                     f"🥇 {'理想範囲への的中率' if is_upper else '指標別'} トップ3"
                 )
                 if is_upper:
+
                     def check_success(row):
                         val, y = row[comp_metric], row["StrikeZoneY"]
                         if pd.isna(val) or pd.isna(y):
@@ -2693,6 +2874,7 @@ else:
                             return 8.0 <= val <= 15.0
                         else:
                             return 10.0 <= val <= 20.0
+
                     fdf["is_success"] = fdf.apply(check_success, axis=1)
                     top3_series = (
                         fdf.groupby(player_col)["is_success"]
