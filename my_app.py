@@ -4507,4 +4507,3 @@ else:
         render_game_tab(
             db_game, knn_model, target_game_player if not db_game.empty else None
         )
-```[cite: 1]
