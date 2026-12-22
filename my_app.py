@@ -533,11 +533,13 @@ def sort_players_by_number(player_list):
     return sorted(player_list, key=extract_num)
 
 SQUARED_UP = "ミート力(Squared Up %)"
+SQUARED_UP_RATIO = "_squared_up_ratio"
 PERIODS = ["最新7日分", "最新30日分", "全期間"]
 PERIOD_DAYS = {"最新7日分": 7, "最新30日分": 30, "全期間": None}
 
 def add_squared_up(df):
-    """ミート力 = 計算値が80%以上(0.80以上)の打球割合(%)。投球速度がない行は算出しない"""
+    """1球ごとに打球速度・バットスピード・投球速度が3つとも揃っている打球のみ計算。
+    比率 >= 0.80 なら 100.0、未満なら 0.0 を格納し、平均で80%以上の割合(%)になる。"""
     if df is None or df.empty:
         return df
     exit_col = _resolve_col(df.columns, "打球速度")
@@ -545,12 +547,22 @@ def add_squared_up(df):
     pitch_col = _resolve_col(df.columns, "投球速度")
     if not (exit_col and bat_col and pitch_col):
         return df
-    ev, bat, pitch = (_to_num(df[c]) for c in (exit_col, bat_col, pitch_col))
-    ratio = ev / (bat * 1.23 + pitch * 0.23)
-    valid = (ev > 0) & (bat > 0) & (pitch > 0) & ratio.notna()
-    is_sq = np.where(ratio >= 0.80, 100.0, 0.0)
+    ev = _to_num(df[exit_col])
+    bat = _to_num(df[bat_col])
+    pitch = _to_num(df[pitch_col])
+    denom = bat * 1.23 + pitch * 0.23
+    valid = ev.notna() & bat.notna() & pitch.notna() & (ev > 0) & (bat > 0) & (pitch > 0) & (denom > 0)
+    ratio = pd.Series(np.nan, index=df.index, dtype=float)
+    ratio.loc[valid] = ev.loc[valid] / denom.loc[valid]
+    is_sq = pd.Series(np.nan, index=df.index, dtype=float)
+    is_sq.loc[valid] = np.where(ratio.loc[valid] >= 0.80, 100.0, 0.0)
     df = df.copy()
-    df.insert(len(df.columns) - 1, SQUARED_UP, pd.Series(is_sq, index=df.index).where(valid))
+    if SQUARED_UP in df.columns:
+        df[SQUARED_UP] = is_sq
+    else:
+        insert_pos = max(0, len(df.columns) - 1)
+        df.insert(insert_pos, SQUARED_UP, is_sq)
+    df[SQUARED_UP_RATIO] = ratio
     return df
 
 def latest_days(df, player_col, n_days, day_col=None, skip=0):
@@ -2632,7 +2644,6 @@ def render_player_course_grid(db_df, model, player_col, selected_player, is_admi
         fig_pt, use_container_width=True, config={"displayModeBar": False}
     )
 
-    # 管理者専用：打撃位置プロットからのデータ削除機能
     if is_admin:
         with st.expander("🛠️ 【管理者専用】打撃データの削除（異常プロットの除外）"):
             st.caption("選択した打球データをGitHub上の data.csv から完全に削除します。")
@@ -2916,7 +2927,6 @@ ZONE_CSS = """
 <style>
 [data-testid="stMainBlockContainer"]{padding-top:2.6rem !important}
 .zn-h{font-size:1.45rem;font-weight:900;margin:0 0 2px;padding-left:52px}
-/* 1画面1指標で見やすくするため1列フル幅 */
 .zn-row{display:grid;grid-template-columns:1fr;gap:18px;margin:8px 0 16px}
 .zn-row.one{grid-template-columns:1fr;justify-content:stretch}
 .zn-frame{border-radius:16px;padding:16px 18px;color:#fff;
@@ -3324,7 +3334,6 @@ def render_compare_tab(db_df, db_game, model, login_player=None):
         "📊 比較する指標", _get_valid_metrics(df_all), key="cmp_other_metric"
     )
 
-    # レイアウト：名前＋写真 ｜ 6項目図 ｜ VS ｜ 6項目図 ｜ 名前＋写真
     labels_a, scores_a = _calc_hex_scores_for_player(df_all, player_col, player_a)
     hand_a = PLAYER_HANDS.get(player_a, "右")
     if opp_type == "他の選手":
@@ -3592,6 +3601,115 @@ def render_game_tab(db_game, model, target_player):
             mine.drop(columns=["_strike", "_day", "_match"]), use_container_width=True
         )
 
+# =========================================================
+# 📊 ミート力早見表（管理者限定）
+# =========================================================
+def render_admin_meat_table_tab(db_df, db_game, selected_year):
+    st.title("📊 ミート力早見表（管理者限定）")
+    st.caption(
+        "1球ごとに「打球速度」「バットスピード」「投球速度」の3つが揃っている打球のみを対象に、"
+        "比率 = 打球速度 ÷ (バットスピード × 1.23 + 投球速度 × 0.23) が 110% 超の打球と除外後のミート力を集計します。"
+    )
+    src_choice = st.radio(
+        "対象データ",
+        ["練習データ (data.csv)", "試合データ (game_data.csv)", "練習＋試合 合算"],
+        horizontal=True,
+        key="admin_meat_src",
+    )
+    dfs = []
+    if src_choice in ("練習データ (data.csv)", "練習＋試合 合算") and db_df is not None and not db_df.empty:
+        d_p = add_squared_up(db_df.copy())
+        d_p["_source"] = "練習"
+        dfs.append(d_p)
+    if src_choice in ("試合データ (game_data.csv)", "練習＋試合 合算") and db_game is not None and not db_game.empty:
+        d_g = add_squared_up(db_game.copy())
+        d_g["_source"] = "試合"
+        dfs.append(d_g)
+    if not dfs:
+        st.info(f"{selected_year}年の対象データがありません。")
+        return
+
+    combined = pd.concat(dfs, ignore_index=True)
+    player_col = "Player Name" if "Player Name" in combined.columns else combined.columns[-1]
+    exit_col = _resolve_col(combined.columns, "打球速度")
+    bat_col = _resolve_col(combined.columns, "バットスピード")
+    pitch_col = _resolve_col(combined.columns, "投球速度")
+    if not (exit_col and bat_col and pitch_col) or SQUARED_UP_RATIO not in combined.columns:
+        st.error("打球速度・バットスピード・投球速度の列が見つかりません。")
+        return
+
+    combined["_ev"] = _to_num(combined[exit_col])
+    combined["_bat"] = _to_num(combined[bat_col])
+    combined["_pitch"] = _to_num(combined[pitch_col])
+    combined["_ratio"] = pd.to_numeric(combined[SQUARED_UP_RATIO], errors="coerce")
+    combined["_sq"] = pd.to_numeric(combined[SQUARED_UP], errors="coerce")
+
+    valid = combined.dropna(subset=[player_col, "_ratio", "_sq"]).copy()
+    valid = valid[~valid[player_col].astype(str).str.contains("練習", na=False)]
+    if valid.empty:
+        st.info("3指標が揃っている有効打球データがありません。")
+        return
+
+    threshold = st.slider("除外しきい値（比率 % 超）", min_value=100, max_value=150, value=110, step=1, key="admin_meat_thresh")
+    thresh_ratio = threshold / 100.0
+    valid["_over"] = valid["_ratio"] > thresh_ratio
+
+    rows = []
+    for player, g in sort_players_by_number(valid[player_col].dropna().unique().tolist()):
+        grp = valid[valid[player_col] == player]
+        total_n = len(grp)
+        over_grp = grp[grp["_over"]]
+        clean_grp = grp[~grp["_over"]]
+        over_n = len(over_grp)
+        over_pct = (over_n / total_n * 100.0) if total_n > 0 else np.nan
+        before_meat = float(grp["_sq"].mean()) if total_n > 0 else np.nan
+        after_meat = float(clean_grp["_sq"].mean()) if len(clean_grp) > 0 else np.nan
+        diff_meat = (after_meat - before_meat) if (pd.notna(after_meat) and pd.notna(before_meat)) else np.nan
+        rows.append(
+            {
+                "選手": player,
+                "有効打球数": total_n,
+                f"{threshold}%超 件数": over_n,
+                f"{threshold}%超 割合(%)": round(over_pct, 1) if pd.notna(over_pct) else None,
+                "除外前 ミート力(%)": round(before_meat, 1) if pd.notna(before_meat) else None,
+                "除外後 ミート力(%)": round(after_meat, 1) if pd.notna(after_meat) else None,
+                "変化量(後-前)": round(diff_meat, 1) if pd.notna(diff_meat) else None,
+                "最大比率(%)": round(float(grp["_ratio"].max() * 100.0), 1),
+            }
+        )
+
+    summary_df = pd.DataFrame(rows)
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("有効打球数（3指標揃い）", f"{len(valid):,}")
+    c2.metric(f"{threshold}%超 打球数", f"{int(valid['_over'].sum()):,}")
+    c3.metric(f"全体 {threshold}%超 割合", f"{valid['_over'].mean() * 100:.1f}%")
+    clean_all = valid[~valid["_over"]]
+    c4.metric(
+        "除外後 全体ミート力",
+        f"{clean_all['_sq'].mean():.1f}%" if not clean_all.empty else "-",
+    )
+
+    st.dataframe(summary_df, use_container_width=True, hide_index=True)
+    st.download_button(
+        "早見表CSVをダウンロード",
+        data=summary_df.to_csv(index=False).encode("utf-8-sig"),
+        file_name=f"meat_power_summary_{selected_year}_{threshold}pct.csv",
+        mime="text/csv",
+    )
+
+    with st.expander(f"{threshold}%超になった打球の内訳を確認"):
+        over_view = valid[valid["_over"]].copy()
+        if over_view.empty:
+            st.info(f"{threshold}%超の打球はありません。")
+        else:
+            over_view["比率(%)"] = (over_view["_ratio"] * 100.0).round(1)
+            cols_show = [c for c in ["DateTime", "_source", player_col, exit_col, bat_col, pitch_col, "比率(%)"] if c in over_view.columns]
+            st.dataframe(
+                over_view[cols_show].sort_values("比率(%)", ascending=False),
+                use_container_width=True,
+                hide_index=True,
+            )
+
 # --- アプリケーション本体 ---
 st.set_page_config(
     page_title="TOYOTA BASEBALL", layout="wide", initial_sidebar_state="collapsed"
@@ -3628,7 +3746,6 @@ else:
     db_game_raw = load_data_from_github(GITHUB_GAME_FILE_PATH)
     db_practice_raw, db_game_raw = add_squared_up(db_practice_raw), add_squared_up(db_game_raw)
 
-    # サイドバー最上部に年数切替（2026 / 2027）
     st.markdown(NAV_CSS, unsafe_allow_html=True)
     with st.sidebar:
         selected_year = st.radio(
@@ -3658,7 +3775,6 @@ else:
             if player_col_game in db_game.columns:
                 db_game = db_game[db_game[player_col_game].isin(target_players)]
 
-    # 選手名に「練習」を含む行は選択候補から除外
     db_df = db_practice.copy() if not db_practice.empty else pd.DataFrame()
     if not db_df.empty:
         _pcol = "Player Name" if "Player Name" in db_df.columns else db_df.columns[-1]
@@ -3668,16 +3784,17 @@ else:
         db_game = db_game[~db_game[_gcol].astype(str).str.contains("練習", na=False)].copy()
 
     is_admin = current_pw == ADMIN_PW
-    P_HOME, P_PERSONAL, P_COMPARE, P_REGISTER, P_GAME = (
+    P_HOME, P_PERSONAL, P_COMPARE, P_REGISTER, P_GAME, P_MEAT_TABLE = (
         "🏠 ホーム",
         "👤 個人分析",
         "⚔️ 比較分析",
         "📝 データ登録",
         "🏟️ 試合分析",
+        "📊 ミート力早見表",
     )
     PAGES = (
         [P_HOME, P_PERSONAL, P_COMPARE]
-        + ([P_REGISTER] if is_admin else [])
+        + ([P_REGISTER, P_MEAT_TABLE] if is_admin else [])
         + [P_GAME]
     )
     existing_players_sb = []
@@ -3940,5 +4057,7 @@ else:
                                 st.error(f"❌ 失敗: {message}")
                 except Exception as e:
                     st.error(f"❌ エラー: {e}")
+    if page == P_MEAT_TABLE and is_admin:
+        render_admin_meat_table_tab(db_df, db_game, selected_year)
     if page == P_GAME:
         render_game_tab(db_game, knn_model, target_game_player if not db_game.empty else None)
