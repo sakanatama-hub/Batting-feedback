@@ -484,47 +484,6 @@ def get_color(val, metric_name, row_idx=None, eff_val=None):
     return color, f_color
 
 
-def get_3x3_grid(df, metric):
-    grid = np.zeros((3, 3))
-    counts = np.zeros((3, 3))
-    eff_grid = np.zeros((3, 3))
-    if df is None or df.empty or metric not in df.columns:
-        return grid, None
-    df_c = df.copy()
-    df_c["StrikeZoneX"] = pd.to_numeric(df_c["StrikeZoneX"], errors="coerce")
-    df_c["StrikeZoneY"] = pd.to_numeric(df_c["StrikeZoneY"], errors="coerce")
-    is_hand = "手の最大スピード" in metric and "バットスピード (km/h)" in df_c.columns
-    df_c[metric] = pd.to_numeric(df_c[metric], errors="coerce")
-    if is_hand:
-        df_c["eff_calc"] = (
-            pd.to_numeric(df_c["バットスピード (km/h)"], errors="coerce") / df_c[metric]
-        )
-    valid = df_c.dropna(subset=["StrikeZoneX", "StrikeZoneY", metric])
-    for _, row in valid.iterrows():
-        c = (
-            0
-            if row["StrikeZoneX"] < SZ_X_TH1
-            else 1
-            if row["StrikeZoneX"] <= SZ_X_TH2
-            else 2
-        )
-        r = (
-            0
-            if row["StrikeZoneY"] > SZ_Y_TH2
-            else 1
-            if row["StrikeZoneY"] > SZ_Y_TH1
-            else 2
-        )
-        grid[r, c] += row[metric]
-        counts[r, c] += 1
-        if is_hand:
-            eff_grid[r, c] += row["eff_calc"]
-    return (
-        np.where(counts > 0, grid / counts, 0),
-        (np.where(counts > 0, eff_grid / counts, 0) if is_hand else None),
-    )
-
-
 def sort_players_by_number(player_list):
     def extract_num(s):
         match = re.search(r"#(\d+)", s)
@@ -668,7 +627,7 @@ def team_value(tidy, label, min_swings=1):
 
 def player_table(tidy, label, smaller, min_swings):
     g = tidy.dropna(subset=[label]).groupby("player")[label].agg(
-        平均="mean", ベスト=("min" if smaller else "max"), スイング数="count"
+        Average="mean", ベスト=("min" if smaller else "max"), スイング数="count"
     )
     return g[g["スイング数"] >= min_swings].reset_index()
 
@@ -727,12 +686,12 @@ def top3_for(cur, label, meta, min_swings):
         return [(p, f"{v * 100:.1f}%") for p, v in g["mean"].items()], "理想範囲への的中率"
     m = meta[label]
     t = player_table(cur, label, m["smaller"], min_swings)
-    t = t.sort_values("平均", ascending=m["smaller"]).head(3)
+    t = t.sort_values("Average", ascending=m["smaller"]).head(3)
     rows = [
-        (r["player"], _fmt_val(r["平均"], m["digits"], m["unit"]))
+        (r["player"], _fmt_val(r["Average"], m["digits"], m["unit"]))
         for _, r in t.iterrows()
     ]
-    return rows, "平均" + ("（小さいほど上位）" if m["smaller"] else "")
+    return rows, "Average" + ("（小さいほど上位）" if m["smaller"] else "")
 
 
 def top3_card(title, sub, rows, random_badge=False):
@@ -848,7 +807,7 @@ def streak_card(label, s, meta, hot=True):
         f"<div class='hm-card {cls}'>"
         f"<div class='hm-title'>{_esc(label)}</div>"
         f"<div class='hm-main'>{_short_name(s['player'])}</div>"
-        f"<div class='hm-sub'>{head} 週平均 "
+        f"<div class='hm-sub'>{head} 週Average "
         f"{_fmt_val(s['value'], m['digits'], m['unit'])}</div>"
         f"</div>"
     )
@@ -906,7 +865,7 @@ def build_ticker(records, hot, meta, day_label):
         items.append(
             f"<span class='hm-item'><span class='hm-tag hot'>🔥 {s_['weeks']}週連続1位</span>"
             f"{_short_name(s_['player'])} 【{_esc(label)}】"
-            f"<span class='hm-sub2'>（週平均 "
+            f"<span class='hm-sub2'>（週Average "
             f"{_fmt_val(s_['value'], m['digits'], m['unit'])}）</span></span>"
         )
     if not items:
@@ -1077,7 +1036,7 @@ def render_home_tab(db_df, model, is_admin=False):
 
     st.subheader("Team Average")
     st.caption(
-        f"チーム値＝選手ごとの平均の平均（{period}）。バッジは直前同期間との比較です。"
+        f"チーム値＝選手ごとのAverageのAverage（{period}）。バッジは直前同期間との比較です。"
     )
     kpi_labels = [l for l in HOME_KPI_LABELS if l in meta] or list(meta)[:4]
     cols = st.columns(len(kpi_labels))
@@ -1116,7 +1075,7 @@ def render_home_tab(db_df, model, is_admin=False):
 
     st.subheader("Ranking")
     st.caption(
-        f"集計期間: {period}（平均で順位付け・{int(min_sw)}スイング以上）。右端は更新するたびに入れ替わるランダム指標です。"
+        f"集計期間: {period}（Averageで順位付け・{int(min_sw)}スイング以上）。右端は更新するたびに入れ替わるランダム指標です。"
     )
     fixed = [
         l
@@ -1143,7 +1102,7 @@ def render_home_tab(db_df, model, is_admin=False):
             rank_label = st.selectbox("指標", list(meta), key="home_rank_metric")
         with r2:
             rank_mode = st.radio(
-                "順位の基準", ["平均", "ベスト"], horizontal=True, key="home_rank_mode"
+                "順位の基準", ["Average", "ベスト"], horizontal=True, key="home_rank_mode"
             )
         m = meta[rank_label]
         tbl = player_table(cur, rank_label, m["smaller"], int(min_sw))
@@ -1180,12 +1139,12 @@ def render_home_tab(db_df, model, is_admin=False):
                 fig, use_container_width=True, config={"displayModeBar": False}
             )
             show = tbl.rename(columns={"player": "選手"})
-            for c in ["平均", "ベスト"]:
+            for c in ["Average", "ベスト"]:
                 show[c] = show[c].map(lambda v: _fmt_val(v, m["digits"]))
             st.dataframe(show, hide_index=True, use_container_width=True)
 
     st.subheader("Topix")
-    st.caption("週（月曜始まり）ごとの平均で1位を判定。データのある週だけを数えます。")
+    st.caption("週（月曜始まり）ごとのAverageで1位を判定。データのある週だけを数えます。")
     if hot_cards:
         st.markdown("".join(hot_cards), unsafe_allow_html=True)
     rest = [(l, s) for l, s in streaks.items() if s["weeks"] < 2]
@@ -1229,15 +1188,15 @@ def render_home_tab(db_df, model, is_admin=False):
                     continue
                 trend_u = (
                     wk_u.groupby("Week")["mean"]
-                    .agg(チーム平均="mean", トップ週平均="max")
+                    .agg(**{"Team Average": "mean", "トップ週Average": "max"})
                     .reset_index()
                 )
                 fig_u = go.Figure()
                 fig_u.add_trace(
                     go.Scatter(
                         x=trend_u["Week"],
-                        y=trend_u["トップ週平均"] * 100,
-                        name="トップ(週平均)",
+                        y=trend_u["トップ週Average"] * 100,
+                        name="トップ(週Average)",
                         line=dict(color=line_color, width=3),
                         mode="lines+markers",
                     )
@@ -1245,8 +1204,8 @@ def render_home_tab(db_df, model, is_admin=False):
                 fig_u.add_trace(
                     go.Scatter(
                         x=trend_u["Week"],
-                        y=trend_u["チーム平均"] * 100,
-                        name="チーム平均",
+                        y=trend_u["Team Average"] * 100,
+                        name="Team Average",
                         line=dict(color="#60A5FA", width=2.5, dash="dot"),
                         mode="lines+markers",
                     )
@@ -1282,15 +1241,15 @@ def render_home_tab(db_df, model, is_admin=False):
                 agg_best = "min" if m_tr["smaller"] else "max"
                 trend = (
                     wk.groupby("Week")["mean"]
-                    .agg(チーム平均="mean", トップ週平均=agg_best)
+                    .agg(**{"Team Average": "mean", "トップ週Average": agg_best})
                     .reset_index()
                 )
                 fig_t = go.Figure()
                 fig_t.add_trace(
                     go.Scatter(
                         x=trend["Week"],
-                        y=trend["トップ週平均"],
-                        name="トップ(週平均)",
+                        y=trend["トップ週Average"],
+                        name="トップ(週Average)",
                         line=dict(color=line_color, width=3),
                         mode="lines+markers",
                     )
@@ -1298,8 +1257,8 @@ def render_home_tab(db_df, model, is_admin=False):
                 fig_t.add_trace(
                     go.Scatter(
                         x=trend["Week"],
-                        y=trend["チーム平均"],
-                        name="チーム平均",
+                        y=trend["Team Average"],
+                        name="Team Average",
                         line=dict(color="#60A5FA", width=2.5, dash="dot"),
                         mode="lines+markers",
                     )
@@ -1386,7 +1345,15 @@ OV_CSS = """
   background:rgba(0,0,0,.28);font-weight:700;margin-left:4px}
 .ov-hex-banner{border-radius:14px;padding:14px 18px;margin:6px 0 12px;
   box-shadow:0 2px 10px rgba(0,0,0,.22);font-weight:700}
-.ov-hex-red{background:#fff1f2;color:#991b1b;border:2px solid #ef4444}
+.ov-hex-red{background:linear-gradient(120deg,#7f1d1d,#dc2626 55%,#f97316);color:#fff;
+  border:2px solid #fbbf24;box-shadow:0 0 22px rgba(239,68,68,.65);font-size:1.05rem}
+.ov-elite{display:inline-block;background:linear-gradient(135deg,#fde68a,#f59e0b);color:#7f1d1d;
+  font-weight:900;border-radius:999px;padding:2px 12px;margin-right:8px}
+.ov-photo-card.elite{background:linear-gradient(160deg,#b91c1c,#450a0a);border:3px solid #ef4444;
+  box-shadow:0 0 24px rgba(239,68,68,.65)}
+.st-key-hex_elite{border:3px solid #ef4444 !important;border-radius:16px;padding:8px;
+  background:radial-gradient(circle at 50% 45%,rgba(239,68,68,.20),rgba(127,29,29,.06));
+  box-shadow:0 0 24px rgba(239,68,68,.45)}
 .ov-hex-blue{background:#eff6ff;color:#1e3a8a;border:2px solid #3b82f6}
 .ov-hex-white{background:#ffffff;color:#111827;border:2px solid #cbd5e1}
 .ov-photo-card{border-radius:14px;padding:12px;background:linear-gradient(135deg,#1e293b,#0f172a);
@@ -1399,11 +1366,11 @@ OV_CSS = """
   background:rgba(36,59,85,.35);border:1px solid rgba(255,255,255,.16)}
 .cb-hero-card{border-radius:16px;padding:14px;background:linear-gradient(135deg,#1e293b,#0f172a);
   border:1px solid rgba(255,255,255,.16);box-shadow:0 6px 18px rgba(0,0,0,.28);height:100%}
-.cb-hero-photo{border-radius:12px;height:260px;width:100%;object-fit:cover;object-position:top;display:block}
+.cb-hero-photo{border-radius:12px;height:320px;width:100%;object-fit:cover;object-position:top;display:block}
 .cb-hero-empty{height:260px;display:flex;align-items:center;justify-content:center;
   border-radius:12px;background:rgba(255,255,255,.06);color:#cbd5e1}
-.cb-xba-box{border-radius:16px;padding:22px 24px;background:linear-gradient(135deg,#1d4ed8,#0f172a);
-  border:1px solid rgba(255,255,255,.18);color:#fff;height:100%;
+.cb-xba-box{margin-bottom:14px;border-radius:16px;padding:22px 24px;background:linear-gradient(135deg,#1d4ed8,#0f172a);
+  border:1px solid rgba(255,255,255,.18);color:#fff;
   display:flex;flex-direction:column;justify-content:space-between;gap:14px}
 .cb-xba-top{display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap}
 .cb-xba-val{font-size:3.1rem;font-weight:900;line-height:1.05}
@@ -1412,7 +1379,7 @@ OV_CSS = """
   border-radius:10px;padding:6px 12px}
 .cb-best-rank-card{border-radius:16px;padding:22px 24px;
   background:linear-gradient(135deg,#334155,#0f172a);
-  border:1px solid rgba(251,191,36,.45);color:#fff;height:100%;
+  border:1px solid rgba(251,191,36,.45);color:#fff;
   display:flex;flex-direction:column;justify-content:space-between;gap:12px}
 .cb-best-rank-badge{display:inline-block;background:linear-gradient(135deg,#f59e0b,#d97706);
   color:#111827;font-weight:900;font-size:1.05rem;padding:6px 14px;border-radius:999px}
@@ -1510,26 +1477,22 @@ def _calc_percentile_rank(player_means_series, player, smaller=False):
 
 
 def _score_value_by_color_rule(val, mode):
+    """6項目能力図専用の採点（0〜10点）。他の色分け基準とは独立。"""
     if val is None or pd.isna(val):
         return 0.0
     v = float(val)
-    if mode == "bat_speed":
-        score = (v - 100.0) / (120.0 - 100.0) * 10.0
-    elif mode == "swing_time":
-        score = (0.17 - v) / (0.17 - 0.14) * 10.0
-    elif mode == "upper":
-        dist = abs(v - 15.0)
-        score = (1.0 - dist / 15.0) * 10.0
-    elif mode == "exit_velo":
-        score = (v - 140.0) / (161.0 - 140.0) * 10.0
-    elif mode == "launch_angle":
-        dist = abs(v - 15.0)
-        if dist <= 7.0:
-            score = 10.0 - (dist / 7.0) * 5.0
-        else:
-            score = 5.0 - ((dist - 7.0) / 15.0) * 5.0
-    elif mode == "power":
-        score = (v - 3.0) / (4.5 - 3.0) * 10.0
+    if mode == "bat_speed":  # 95km/h以下=0点、125km/h以上=10点
+        score = (v - 95.0) / (125.0 - 95.0) * 10.0
+    elif mode == "swing_time":  # 0.20秒以上=0点、0.12秒以下=10点
+        score = (0.20 - v) / (0.20 - 0.12) * 10.0
+    elif mode == "upper":  # vは基準範囲内の確率(0〜1)。20%以下=0点、80%以上=10点
+        score = (v - 0.20) / (0.80 - 0.20) * 10.0
+    elif mode == "exit_velo":  # 120km/h以下=0点、160km/h以上=10点
+        score = (v - 120.0) / (160.0 - 120.0) * 10.0
+    elif mode == "launch_angle":  # 0度以下=0点、13度=10点、24度以上=0点
+        score = v / 13.0 * 10.0 if v <= 13.0 else (24.0 - v) / (24.0 - 13.0) * 10.0
+    elif mode == "power":  # 2.5以下=0点、5以上=10点
+        score = (v - 2.5) / (5.0 - 2.5) * 10.0
     else:
         score = 5.0
     return round(float(np.clip(score, 0.0, 10.0)), 1)
@@ -1542,11 +1505,13 @@ def _render_hex_radar(cur_all, metrics, player):
 
     for key, label, mode in OV_HEX_SPECS:
         col = _resolve_col(metrics, key)
-        p_means = (
-            pd.Series(dtype=float)
-            if col is None
-            else cur_all.groupby("player")[col].mean()
-        )
+        if col is None:
+            p_means = pd.Series(dtype=float)
+        elif mode == "upper":
+            # 角度のAverageではなく、コースの高さ別の基準範囲に入った確率で採点する
+            p_means = _hit_rate_series(cur_all, col).groupby(cur_all["player"]).mean()
+        else:
+            p_means = cur_all.groupby("player")[col].mean()
         p_val = _score_value_by_color_rule(p_means.get(player, np.nan), mode)
         t_val = _score_value_by_color_rule(
             p_means.mean() if not p_means.empty else np.nan, mode
@@ -1581,11 +1546,14 @@ def _render_hex_radar(cur_all, metrics, player):
             "rgba(248, 250, 252, 0.22)",
         )
 
+    is_elite = tier_cls == "ov-hex-red"
+    elite_badge = "<span class='ov-elite'>🔥 TOP 33% 好成績</span>" if is_elite else ""
+
     col_radar, col_photo = st.columns([1.45, 1.0])
-    with col_radar:
+    with col_radar, st.container(key="hex_elite" if is_elite else "hex_normal"):
         st.markdown(
-            f"<div class='ov-hex-banner {tier_cls}'>"
-            f"🕸️ 6項目能力図（色基準 0〜10点評価） ／ 合計 <b>{my_total:.1f} / 60.0</b>"
+            f"<div class='ov-hex-banner {tier_cls}'>{elite_badge}"
+            f"🕸️ 6項目能力図（0〜10点評価） ／ 合計 <b>{my_total:.1f} / 60.0</b>"
             f"</div>",
             unsafe_allow_html=True,
         )
@@ -1595,7 +1563,7 @@ def _render_hex_radar(cur_all, metrics, player):
             go.Scatterpolar(
                 r=team_scores + [team_scores[0]],
                 theta=theta,
-                name="チーム平均（薄線）",
+                name="Team Average（薄線）",
                 mode="lines+markers",
                 line=dict(color="rgba(180, 190, 210, 0.55)", width=1.5, dash="dot"),
                 marker=dict(size=5, color="rgba(180, 190, 210, 0.7)"),
@@ -1642,7 +1610,7 @@ def _render_hex_radar(cur_all, metrics, player):
             else "<div class='ov-photo-empty'>この選手の写真は未登録です</div>"
         )
         st.markdown(
-            f"<div class='ov-photo-card'>"
+            f"<div class='ov-photo-card{' elite' if is_elite else ''}'>"
             f"{media_html}"
             f"<div class='ov-photo-cap'>{_esc(player)}（{hand}打）</div>"
             f"</div>",
@@ -1670,7 +1638,7 @@ def _spark_measured_days(me_df, all_df, col, color="#4a90d9", height=155):
         go.Scatter(
             x=days,
             y=team_vals,
-            name="チーム平均",
+            name="Team Average",
             mode="lines+markers",
             connectgaps=True,
             line=dict(color="#999", width=2, dash="dot"),
@@ -1807,11 +1775,11 @@ def render_player_overview(db_df, model, player):
                 )
                 sub1 = f"{'最速' if smaller else '最高'} <b>{best:.{digits}f} {unit}</b> ／ {n}スイング"
                 sub2 = (
-                    f"チーム平均 {t_avg:.{digits}f} {rank_txt} "
+                    f"Team Average {t_avg:.{digits}f} {rank_txt} "
                     f"<span class='{cls}'>{'▲' if d > 0 else '▼'} {d:+.{digits}f}</span>"
                 )
             st.markdown(
-                f"<div class='hm-card hm-top'><div class='hm-title'>{_esc(label)}（平均）</div>"
+                f"<div class='hm-card hm-top'><div class='hm-title'>{_esc(label)}（Average）</div>"
                 f"<div class='ov-big'>{avg:.{digits}f}{u}</div>"
                 f"<div class='hm-sub'>{sub1}</div><div class='hm-sub'>{sub2}</div></div>",
                 unsafe_allow_html=True,
@@ -1870,7 +1838,7 @@ def render_player_overview(db_df, model, player):
                 st.markdown(
                     f"<div class='ov-tile' {style}><div class='ov-tname'>{_esc(name)}</div>"
                     f"<div class='ov-tval'>{avg:.{dg}f}</div><div class='ov-tsub'>{ext}</div>"
-                    f"<div class='ov-tsub'>チーム平均 {team_means[name]:.{dg}f} {rank_txt} ／ {n}件</div></div>",
+                    f"<div class='ov-tsub'>Team Average {team_means[name]:.{dg}f} {rank_txt} ／ {n}件</div></div>",
                     unsafe_allow_html=True,
                 )
                 btn_label = "▲ 推移グラフを閉じる" if is_open else "▼ 推移グラフを表示"
@@ -1886,7 +1854,7 @@ def render_player_overview(db_df, model, player):
         if open_in_row:
             open_name = open_in_row[0]
             st.markdown(
-                f"<div class='ov-detail-box'><b>📈 {_esc(open_name)} 推移グラフ（本人 vs チーム平均）</b></div>",
+                f"<div class='ov-detail-box'><b>📈 {_esc(open_name)} 推移グラフ（本人 vs Team Average）</b></div>",
                 unsafe_allow_html=True,
             )
             fig_detail = _spark_measured_days(
@@ -1918,9 +1886,9 @@ def render_player_overview(db_df, model, player):
             rows.append(
                 {
                     "指標": name,
-                    "平均": f"{vals.mean():.{dg}f}",
+                    "Average": f"{vals.mean():.{dg}f}",
                     "ベスト": "-" if nb else f"{best:.{dg}f}",
-                    "チーム平均": f"{team_means[name]:.{dg}f}",
+                    "Team Average": f"{team_means[name]:.{dg}f}",
                     "チーム内順位": f"{rank}位（上位{top_pct:.0f}%）"
                     if rank is not None
                     else "-",
@@ -2169,7 +2137,7 @@ def _build_zone_heatmap_fig(vdf, metric_name, vals_series, height=440, font_size
                     font=dict(size=font_size, color=f_color, weight="bold"),
                 )
                 hover_label = (
-                    f"平均: {val_h:{fmt}}<br>最大: {v_max:{fmt}}<br>"
+                    f"Average: {val_h:{fmt}}<br>最大: {v_max:{fmt}}<br>"
                     f"最小: {v_min:{fmt}}<br>試行: {v_cnt}"
                 )
                 fig_heat.add_trace(
@@ -2401,7 +2369,7 @@ def render_player_course_grid(db_df, model, player_col, selected_player):
             ):
                 best_rank_item = item
 
-    top_img_col, top_xba_col, top_best_col = st.columns([0.95, 1.35, 1.05])
+    top_img_col, top_info_col = st.columns([1.0, 2.4])
     with top_img_col:
         img_html = (
             f"<img src='{uri}' alt='{_esc(selected_player)}' class='cb-hero-photo' />"
@@ -2414,7 +2382,7 @@ def render_player_course_grid(db_df, model, player_col, selected_player):
             f"{_esc(selected_player)}（{hand}打）</div></div>",
             unsafe_allow_html=True,
         )
-    with top_xba_col:
+    with top_info_col:
         st.markdown(
             f"<div class='cb-xba-box'>"
             f"<div style='font-size:.95rem;font-weight:700;opacity:.92;'>🎯 期待打率（xBA）</div>"
@@ -2422,7 +2390,7 @@ def render_player_course_grid(db_df, model, player_col, selected_player):
             f"<div class='cb-xba-val'>{xba_avg_txt}</div>"
             f"<div class='cb-xba-meta'>"
             f"<span class='cb-xba-chip'>チーム順位: <b>{_esc(xba_rank_txt)}</b></span>"
-            f"<span class='cb-xba-chip'>チーム平均: <b>{_esc(xba_team_txt)}</b></span>"
+            f"<span class='cb-xba-chip'>Team Average: <b>{_esc(xba_team_txt)}</b></span>"
             f"<span class='cb-xba-chip'>MAX: <b>{_esc(xba_max_txt)}</b></span>"
             f"<span class='cb-xba-chip'>対象: <b>{_esc(xba_cnt_txt)}</b></span>"
             f"</div>"
@@ -2430,7 +2398,7 @@ def render_player_course_grid(db_df, model, player_col, selected_player):
             f"</div>",
             unsafe_allow_html=True,
         )
-    with top_best_col:
+    with top_info_col:
         if best_rank_item is not None:
             br_val_txt = f"{best_rank_item['avg']:{best_rank_item['fmt']}}"
             br_team_txt = (
@@ -2449,7 +2417,7 @@ def render_player_course_grid(db_df, model, player_col, selected_player):
                 f"{_esc(best_rank_item['name'])}</div>"
                 f"</div>"
                 f"<div style='font-size:.9rem;opacity:.9;'>"
-                f"平均 <b>{_esc(br_val_txt)}</b> ／ チーム平均 <b>{_esc(br_team_txt)}</b>"
+                f"Average <b>{_esc(br_val_txt)}</b> ／ Team Average <b>{_esc(br_team_txt)}</b>"
                 f"</div>"
                 f"</div>",
                 unsafe_allow_html=True,
@@ -2493,12 +2461,12 @@ def render_player_course_grid(db_df, model, player_col, selected_player):
                     f"<div class='cb-grid-head'>"
                     f"<div class='cb-grid-top'>"
                     f"<span class='cb-grid-title'>{_esc(m_name)}</span>"
-                    f"<span class='cb-grid-avg'>平均 {_esc(avg_txt)}</span>"
+                    f"<span class='cb-grid-avg'>Average {_esc(avg_txt)}</span>"
                     f"</div>"
                     f"<div class='cb-grid-stats'>"
                     f"<span>{item['best_lbl']} <b>{_esc(best_txt)}</b></span>"
                     f"<span>件数 <b>{item['count']}</b></span>"
-                    f"<span>チーム平均 <b>{_esc(team_txt)}</b></span>"
+                    f"<span>Team Average <b>{_esc(team_txt)}</b></span>"
                     f"<span class='cb-grid-rank'>順位 {_esc(rank_txt)}</span>"
                     f"</div>"
                     f"</div>",
@@ -2672,7 +2640,7 @@ def render_player_angle_speed_tab(db_df, model, player_col, selected_player):
             f"角度: {ang_start}° 〜 {ang_end}°<br>"
             f"速度: {spd_start} 〜 {spd_end} km/h<br>"
             f"打球数: {row['count']}球<br>"
-            f"平均{target_metric}: {m_val:{fmt}}"
+            f"Average {target_metric}: {m_val:{fmt}}"
         )
         text_r.append((spd_start + spd_end) / 2.0)
         text_theta.append(ang_center)
@@ -2707,7 +2675,7 @@ def render_player_angle_speed_tab(db_df, model, player_col, selected_player):
             marker_cmax=cmax_val,
             marker_colorbar=dict(
                 title=dict(
-                    text=f"平均{target_metric}", font=dict(size=14, color="black")
+                    text=f"Average {target_metric}", font=dict(size=14, color="black")
                 ),
                 thickness=20,
                 len=0.8,
@@ -2761,6 +2729,175 @@ def render_player_angle_speed_tab(db_df, model, player_col, selected_player):
 
 
 # =========================================================
+# 🎨 9分割ゾーン（カード型デザイン：比較分析・試合分析）
+# =========================================================
+ZONE_CSS = """
+<style>
+.zn-frame{border-radius:20px;padding:16px;margin:10px 0 22px;color:#fff;
+  background:linear-gradient(160deg,#111c3a,#070b18);border:1px solid rgba(96,165,250,.45);
+  box-shadow:0 0 0 1px rgba(0,0,0,.3),0 10px 30px rgba(2,6,23,.35),inset 0 1px 0 rgba(255,255,255,.08)}
+.zn-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  padding-bottom:10px;margin-bottom:14px;border-bottom:2px solid;border-image:linear-gradient(90deg,#ef4444,#3b82f6,transparent) 1}
+.zn-name{font-size:1.15rem;font-weight:900;letter-spacing:.03em}
+.zn-diff{font-size:.85rem;font-weight:800;border-radius:999px;padding:3px 14px;
+  background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2)}
+.zn-pair{display:flex;gap:16px;flex-wrap:wrap}
+.zn-panel{flex:1 1 280px;min-width:0;border-radius:16px;padding:14px;
+  background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12)}
+.zn-panel.lead{border-color:#fbbf24;box-shadow:0 0 18px rgba(251,191,36,.35)}
+.zn-title{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:800;font-size:.95rem}
+.zn-lead{font-size:.72rem;font-weight:900;color:#111827;border-radius:999px;padding:2px 10px;
+  background:linear-gradient(135deg,#fde68a,#f59e0b);white-space:nowrap}
+.zn-avg{display:flex;align-items:baseline;gap:8px;margin:2px 0 10px}
+.zn-avg small{font-size:.75rem;opacity:.7;letter-spacing:.1em;text-transform:uppercase}
+.zn-avg b{font-size:2.3rem;font-weight:900;line-height:1.1}
+.zn-avg span{font-size:.78rem;opacity:.7;margin-left:auto}
+.zn-axis-x,.zn-board{display:grid;grid-template-columns:22px repeat(3,1fr);gap:6px}
+.zn-axis-x{font-size:.72rem;opacity:.7;text-align:center;margin-bottom:4px}
+.zn-axis-y{display:flex;align-items:center;justify-content:center;font-size:.75rem;opacity:.7}
+.zn-cell{position:relative;aspect-ratio:1/0.86;border-radius:12px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.25);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.3),inset 0 -10px 18px rgba(0,0,0,.18),0 4px 10px rgba(0,0,0,.35);
+  transition:transform .15s}
+.zn-cell:hover{transform:scale(1.07);z-index:2}
+.zn-cell b{font-size:clamp(1rem,1.8vw,1.55rem);font-weight:900;line-height:1.1}
+.zn-cell i{font-style:normal;font-size:.66rem;font-weight:700;opacity:.8}
+.zn-cell.empty{background:repeating-linear-gradient(45deg,rgba(255,255,255,.03) 0 6px,rgba(255,255,255,.07) 6px 12px);
+  box-shadow:none;border:1px dashed rgba(255,255,255,.18);color:#64748b}
+.zn-cell.hot{outline:3px solid #fbbf24;outline-offset:1px}
+.zn-cell.hot::after{content:"👑";position:absolute;top:-10px;right:-6px;font-size:1rem}
+.zn-none{padding:40px 0;text-align:center;opacity:.6}
+.zn-vs{display:flex;align-items:center;justify-content:center;gap:28px;border-radius:20px;padding:18px;
+  margin:8px 0 18px;color:#fff;background:linear-gradient(105deg,#7f1d1d,#0f172a 40%,#0f172a 60%,#1e3a8a);
+  border:1px solid rgba(255,255,255,.18);box-shadow:0 10px 26px rgba(2,6,23,.35)}
+.zn-face{text-align:center;font-weight:800;min-width:0}
+.zn-face img,.zn-face .ph{width:110px;height:130px;border-radius:14px;object-fit:cover;object-position:top;
+  display:flex;align-items:center;justify-content:center;margin:0 auto 6px;background:rgba(255,255,255,.08);
+  border:3px solid #ef4444;font-size:2.4rem}
+.zn-face.r img,.zn-face.r .ph{border-color:#3b82f6}
+.zn-face small{display:block;font-size:.72rem;letter-spacing:.2em;opacity:.75}
+.zn-vsmark{font-size:2.6rem;font-weight:900;font-style:italic;color:#fbbf24;text-shadow:0 0 18px rgba(251,191,36,.7)}
+.zn-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin:8px 0 6px}
+.zn-stat{border-radius:18px;padding:16px 18px;color:#fff;border:1px solid rgba(255,255,255,.16);
+  box-shadow:0 8px 20px rgba(2,6,23,.3)}
+.zn-stat .t{font-size:.82rem;font-weight:800;letter-spacing:.08em;opacity:.9}
+.zn-stat .l{font-size:.72rem;opacity:.75;margin-top:8px;letter-spacing:.1em}
+.zn-stat .v{font-size:2.5rem;font-weight:900;line-height:1.1}
+.zn-stat .f{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:.85rem;
+  border-top:1px solid rgba(255,255,255,.18);padding-top:8px;margin-top:8px}
+.st-key-zn_select{border:2px solid #3b82f6 !important;border-radius:16px;padding:14px 18px;
+  background:linear-gradient(135deg,rgba(59,130,246,.14),rgba(239,68,68,.08));
+  box-shadow:0 4px 18px rgba(59,130,246,.22)}
+.st-key-zn_select label p{font-weight:800}
+.st-key-zn_select div[data-baseweb="select"]>div{border:2px solid #60a5fa;border-radius:12px;font-weight:700}
+.st-key-zn_select div[role="radiogroup"] label{border:2px solid rgba(96,165,250,.6);border-radius:999px;
+  padding:6px 16px;margin-right:8px}
+.st-key-zn_select div[role="radiogroup"] label:has(input:checked){
+  background:linear-gradient(135deg,rgba(239,68,68,.25),rgba(59,130,246,.3));border-color:#fbbf24}
+</style>
+"""
+
+
+def _metric_fmt(metric_name):
+    if "手の最大スピード" in metric_name:
+        return ".2f"
+    if any(k in metric_name for k in ["時間", "xwOBA", "xBA"]):
+        return ".3f"
+    return ".1f"
+
+
+def _better_direction(metric_name):
+    """1: 大きいほど良い / -1: 小さいほど良い / 0: 優劣を付けない"""
+    if "時間" in metric_name:
+        return -1
+    if any(k in metric_name for k in ["角度", "方向", "アッパー", "手の最大スピード", "投球"]):
+        return 0
+    return 1
+
+
+def _zone_stats(df, vals):
+    """コースを9分割し、各ゾーンのAverageと球数を返す（行0=高め、列0=内/左）"""
+    total, count = np.zeros((3, 3)), np.zeros((3, 3), dtype=int)
+    if "StrikeZoneX" not in df.columns or "StrikeZoneY" not in df.columns:
+        return total, count
+    work = pd.DataFrame(
+        {
+            "x": pd.to_numeric(df["StrikeZoneX"], errors="coerce"),
+            "y": pd.to_numeric(df["StrikeZoneY"], errors="coerce"),
+            "v": vals,
+        }
+    ).replace([np.inf, -np.inf], np.nan)
+    for x, y, v in work.dropna().itertuples(index=False):
+        c = 0 if x < SZ_X_TH1 else 1 if x <= SZ_X_TH2 else 2
+        r = 0 if y > SZ_Y_TH2 else 1 if y > SZ_Y_TH1 else 2
+        total[r, c] += v
+        count[r, c] += 1
+    return np.divide(total, count, out=np.zeros((3, 3)), where=count > 0), count
+
+
+def _zone_board_html(df, vals, metric_name):
+    grid, count = _zone_stats(df, vals)
+    fmt = _metric_fmt(metric_name)
+    direction = _better_direction(metric_name)
+    best = None
+    if direction and (count > 0).sum() >= 2:
+        scored = np.where(count > 0, grid * direction, -np.inf)
+        best = np.unravel_index(np.argmax(scored), scored.shape)
+    html = "<div class='zn-axis-x'><div></div><div>内/左</div><div>中</div><div>外/右</div></div><div class='zn-board'>"
+    for r, height in enumerate(["高", "中", "低"]):
+        html += f"<div class='zn-axis-y'>{height}</div>"
+        for c in range(3):
+            if count[r, c] == 0:
+                html += "<div class='zn-cell empty'><b>–</b></div>"
+                continue
+            v = grid[r, c]
+            bg, fg = get_color(v, metric_name, row_idx=r, eff_val=v)
+            txt = f"{v:{fmt}}"
+            if "xwOBA" in metric_name or "xBA" in metric_name:
+                txt = txt.replace("0.", ".", 1)
+            hot = " hot" if best == (r, c) else ""
+            html += (
+                f"<div class='zn-cell{hot}' style='background:{bg};color:{fg}'>"
+                f"<b>{txt}</b><i>{count[r, c]}球</i></div>"
+            )
+    return html + "</div>"
+
+
+def _zone_panel_html(title, df, vals, metric_name, lead=False):
+    if vals.empty:
+        return (
+            f"<div class='zn-panel'><div class='zn-title'>{_esc(title)}</div>"
+            f"<div class='zn-none'>該当データがありません</div></div>"
+        )
+    lead_badge = "<span class='zn-lead'>▲ LEAD</span>" if lead else ""
+    return (
+        f"<div class='zn-panel{' lead' if lead else ''}'>"
+        f"<div class='zn-title'><span>{_esc(title)}</span>{lead_badge}</div>"
+        f"<div class='zn-avg'><small>Average</small><b>{vals.mean():{_metric_fmt(metric_name)}}</b>"
+        f"<span>{len(vals)}件</span></div>"
+        f"{_zone_board_html(df, vals, metric_name)}</div>"
+    )
+
+
+def _player_face_html(player, caption, side=""):
+    url = _get_player_photo_url(player)
+    uri = _fetch_photo_data_uri(url) if url else ""
+    img = f"<img src='{uri}' alt='{_esc(player)}'/>" if uri else "<div class='ph'>⚾</div>"
+    return (
+        f"<div class='zn-face {side}'>{img}<small>{_esc(caption)}</small>{_esc(player)}</div>"
+    )
+
+
+def _versus_banner(left_player, left_caption, right_player, right_caption):
+    st.markdown(
+        f"<div class='zn-vs'>{_player_face_html(left_player, left_caption)}"
+        f"<div class='zn-vsmark'>VS</div>"
+        f"{_player_face_html(right_player, right_caption, 'r')}</div>",
+        unsafe_allow_html=True,
+    )
+
+
+# =========================================================
 # ⚔️ 比較分析ヘルパー（同選手比較 / 他選手比較）
 # =========================================================
 def _resolve_metric_in_df(df, metric_label):
@@ -2772,114 +2909,44 @@ def _resolve_metric_in_df(df, metric_label):
     return _resolve_col(df.columns, key)
 
 
-def _build_3x3_course_fig(df, metric_col, metric_label, height=380, font_size=15):
-    grid, eff_grid = get_3x3_grid(df, metric_col)
-    is_time = "時間" in metric_label
-    is_hand = "手の最大スピード" in metric_label
-    is_rate = "xwOBA" in metric_label or "xBA" in metric_label
-    fig = go.Figure()
-    for r_idx in range(3):
-        for c_idx in range(3):
-            v = grid[r_idx, c_idx]
-            ev = eff_grid[r_idx, c_idx] if eff_grid is not None else None
-            color, f_color = get_color(v, metric_label, row_idx=r_idx, eff_val=ev)
-            fig.add_shape(
-                type="rect",
-                x0=c_idx - 0.5,
-                x1=c_idx + 0.5,
-                y0=2.5 - r_idx,
-                y1=1.5 - r_idx,
-                fillcolor=color,
-                line=dict(color="#222", width=2),
-            )
-            if v > 0:
-                if is_hand:
-                    txt = f"{v:.2f}"
-                elif is_time or is_rate:
-                    txt = f"{v:.3f}".replace("0.", ".") if is_rate else f"{v:.3f}"
-                else:
-                    txt = f"{v:.1f}"
-                fig.add_annotation(
-                    x=c_idx,
-                    y=2 - r_idx,
-                    text=txt,
-                    showarrow=False,
-                    font=dict(color=f_color, weight="bold", size=font_size),
-                )
-    fig.update_layout(
-        height=height,
-        margin=dict(l=5, r=5, t=28, b=5),
-        xaxis=dict(
-            tickvals=[0, 1, 2],
-            ticktext=["内/左", "中", "外/右"],
-            side="top",
-            showgrid=False,
-        ),
-        yaxis=dict(
-            tickvals=[0, 1, 2],
-            ticktext=["低", "中", "高"],
-            showgrid=False,
-        ),
-        plot_bgcolor="rgba(0,0,0,0)",
-        paper_bgcolor="rgba(0,0,0,0)",
-        showlegend=False,
-    )
-    return fig
-
-
 def _render_single_metric_side_by_side(
-    left_title,
-    left_df,
-    right_title,
-    right_df,
-    metric_label,
-    key_prefix,
+    left_title, left_df, right_title, right_df, metric_label
 ):
-    st.markdown(f"#### {_esc(metric_label)}")
-    c_left, c_right = st.columns(2, gap="medium")
-    for col_ui, title, sub_df, tag in [
-        (c_left, left_title, left_df, "L"),
-        (c_right, right_title, right_df, "R"),
-    ]:
-        with col_ui:
-            m_col = _resolve_metric_in_df(sub_df, metric_label)
-            vals = (
-                _extract_metric_series(sub_df, m_col).dropna()
-                if m_col is not None and not sub_df.empty
-                else pd.Series(dtype=float)
-            )
-            is_time = "時間" in metric_label
-            is_rate = "xwOBA" in metric_label or "xBA" in metric_label
-            fmt = ".3f" if (is_time or is_rate) else ".1f"
-            avg_txt = f"{vals.mean():{fmt}}" if not vals.empty else "-"
-            cnt_txt = f"{len(vals)}件"
-            st.markdown(
-                f"<div class='cb-grid-head'>"
-                f"<div class='cb-grid-top'>"
-                f"<span class='cb-grid-title'>{_esc(title)}</span>"
-                f"<span class='cb-grid-avg'>平均 {_esc(avg_txt)}</span>"
-                f"</div>"
-                f"<div class='cb-grid-stats'><span>件数 <b>{cnt_txt}</b></span></div>"
-                f"</div>",
-                unsafe_allow_html=True,
-            )
-            if m_col is None or vals.empty:
-                st.info("該当データがありません。")
-            else:
-                fig = _build_3x3_course_fig(
-                    sub_df, m_col, metric_label, height=390, font_size=16
-                )
-                st.plotly_chart(
-                    fig,
-                    use_container_width=True,
-                    config={"displayModeBar": False},
-                    key=f"{key_prefix}_{tag}_{metric_label}",
-                )
+    sides = []
+    for title, sub_df in [(left_title, left_df), (right_title, right_df)]:
+        m_col = _resolve_metric_in_df(sub_df, metric_label)
+        vals = pd.Series(dtype=float)
+        if m_col is not None and not sub_df.empty:
+            vals = _extract_metric_series(sub_df, m_col)
+            vals = vals.replace([np.inf, -np.inf], np.nan).dropna()
+        sides.append((title, sub_df, vals))
+
+    direction = _better_direction(metric_label)
+    leads = [False, False]
+    diff_html = ""
+    if not sides[0][2].empty and not sides[1][2].empty:
+        diff = sides[0][2].mean() - sides[1][2].mean()
+        diff_html = (
+            f"<span class='zn-diff'>Average差（左 − 右） {diff:+{_metric_fmt(metric_label)}}</span>"
+        )
+        if direction and diff != 0:
+            leads[0 if diff * direction > 0 else 1] = True
+
+    panels = "".join(
+        _zone_panel_html(title, sub_df, vals, metric_label, lead)
+        for (title, sub_df, vals), lead in zip(sides, leads)
+    )
+    st.markdown(
+        f"<div class='zn-frame'><div class='zn-head'>"
+        f"<span class='zn-name'>📊 {_esc(metric_label)}</span>{diff_html}</div>"
+        f"<div class='zn-pair'>{panels}</div></div>",
+        unsafe_allow_html=True,
+    )
 
 
 def render_compare_tab(db_df, db_game, model):
     st.title("⚔️ 比較分析")
-    st.markdown(OV_CSS, unsafe_allow_html=True)
+    st.markdown(OV_CSS + ZONE_CSS, unsafe_allow_html=True)
 
     if db_df is None or db_df.empty:
         st.info("練習データがまだ登録されていません。")
@@ -2892,18 +2959,20 @@ def render_compare_tab(db_df, db_game, model):
         db_df[player_col].dropna().unique().tolist()
     )
 
-    mode = st.radio(
-        "比較モード",
-        ["同選手比較（練習 vs 試合）", "他選手比較（2選手）"],
-        horizontal=True,
-        key="compare_mode",
-    )
-    st.markdown("---")
+    select_box = st.container(key="zn_select")
+    with select_box:
+        mode = st.radio(
+            "比較モード",
+            ["同選手比較（練習 vs 試合）", "他選手比較（2選手）"],
+            horizontal=True,
+            key="compare_mode",
+        )
 
     if mode == "同選手比較（練習 vs 試合）":
-        target_player = st.selectbox(
-            "選手を選択", practice_players, key="same_player_sel"
-        )
+        with select_box:
+            target_player = st.selectbox(
+                "👤 選手を選択", practice_players, key="same_player_sel"
+            )
         p_prac = db_df[db_df[player_col] == target_player].copy()
         p_prac = calculate_xwoba_xba_df(p_prac, model)
 
@@ -2920,70 +2989,50 @@ def render_compare_tab(db_df, db_game, model):
                     p_game["StrikeZoneY"] = [c[1] for c in coords]
                 p_game = calculate_xwoba_xba_df(p_game, model)
 
+        _versus_banner(target_player, "PRACTICE 練習", target_player, "GAME 試合")
         fixed_labels = [
             "バットスピード (km/h)",
             "スイング時間 (秒)",
             "アッパースイング度 (°)",
         ]
         for lbl in fixed_labels:
-            _render_single_metric_side_by_side(
-                f"{target_player}（練習）",
-                p_prac,
-                f"{target_player}（試合）",
-                p_game,
-                lbl,
-                key_prefix=f"same_{target_player}",
-            )
-            st.markdown("---")
+            _render_single_metric_side_by_side("練習", p_prac, "試合", p_game, lbl)
 
         cand_metrics = _get_valid_metrics(p_prac)
         extra_candidates = [m for m in cand_metrics if m not in fixed_labels]
         if extra_candidates:
             custom_metric = st.selectbox(
-                "追加で比較する指標を選択（1つ）",
+                "➕ 追加で比較する指標を選択（1つ）",
                 extra_candidates,
                 key="same_custom_metric",
             )
             _render_single_metric_side_by_side(
-                f"{target_player}（練習）",
-                p_prac,
-                f"{target_player}（試合）",
-                p_game,
-                custom_metric,
-                key_prefix=f"same_custom_{target_player}",
+                "練習", p_prac, "試合", p_game, custom_metric
             )
 
     else:
         if len(practice_players) < 2:
             st.info("比較するには2名以上の選手データが必要です。")
             return
-        c1, c2, c3 = st.columns([2, 2, 3])
+        with select_box:
+            c1, c2, c3 = st.columns([2, 2, 3])
         with c1:
-            player_a = st.selectbox("選手A", practice_players, index=0, key="cmp_pa")
+            player_a = st.selectbox("🔴 選手A", practice_players, index=0, key="cmp_pa")
         with c2:
-            player_b = st.selectbox(
-                "選手B",
-                practice_players,
-                index=1 if len(practice_players) > 1 else 0,
-                key="cmp_pb",
-            )
+            player_b = st.selectbox("🔵 選手B", practice_players, index=1, key="cmp_pb")
         df_ab = db_df[db_df[player_col].isin([player_a, player_b])].copy()
         df_ab = calculate_xwoba_xba_df(df_ab, model)
         metrics_ab = _get_valid_metrics(df_ab)
         with c3:
             target_metric = st.selectbox(
-                "比較する指標", metrics_ab, key="cmp_other_metric"
+                "📊 比較する指標", metrics_ab, key="cmp_other_metric"
             )
 
         df_a = df_ab[df_ab[player_col] == player_a].copy()
         df_b = df_ab[df_ab[player_col] == player_b].copy()
+        _versus_banner(player_a, "PLAYER A", player_b, "PLAYER B")
         _render_single_metric_side_by_side(
-            player_a,
-            df_a,
-            player_b,
-            df_b,
-            target_metric,
-            key_prefix=f"other_{player_a}_{player_b}",
+            player_a, df_a, player_b, df_b, target_metric
         )
 
 
@@ -3099,6 +3148,25 @@ else:
                 st.session_state["_sel_player"] = chosen_sb
             else:
                 st.session_state["_sel_player"] = None
+
+        if page == P_GAME and not db_game.empty:
+            game_player_col = (
+                "Player Name"
+                if "Player Name" in db_game.columns
+                else db_game.columns[-1]
+            )
+            game_players = sort_players_by_number(
+                db_game[game_player_col].dropna().unique().tolist()
+            )
+            if st.session_state.get("sidebar_game_player") not in game_players:
+                prev_game = st.session_state.get("_sel_game_player")
+                st.session_state["sidebar_game_player"] = (
+                    prev_game if prev_game in game_players else game_players[0]
+                )
+            target_game_player = st.selectbox(
+                "👤 分析する選手を選択", game_players, key="sidebar_game_player"
+            )
+            st.session_state["_sel_game_player"] = target_game_player
 
     if st.session_state.get("_last_nav_page") != page:
         st.session_state["_last_nav_page"] = page
@@ -3283,24 +3351,17 @@ else:
 
     if page == P_GAME:
         st.title("🏟️ 試合分析")
+        st.markdown(OV_CSS + ZONE_CSS, unsafe_allow_html=True)
         if not db_game.empty:
-            game_player_col = (
-                "Player Name"
-                if "Player Name" in db_game.columns
-                else db_game.columns[-1]
-            )
-            game_players = sort_players_by_number(
-                db_game[game_player_col].dropna().unique().tolist()
-            )
-            c1, c2, c3 = st.columns([2, 3, 3])
-            with c1:
-                target_game_player = st.selectbox(
-                    "分析する選手を選択", game_players, key="p_tab4"
-                )
             player_hand = PLAYER_HANDS.get(target_game_player, "右")
             st.markdown(
-                f"👤 **{target_game_player}** ({player_hand}打者) の視点で表示中"
+                f"<div class='zn-vs' style='justify-content:flex-start'>"
+                f"{_player_face_html(target_game_player, 'GAME 試合')}"
+                f"<div style='font-size:.95rem;opacity:.9'>{player_hand}打者の視点で表示中<br>"
+                f"選手の切り替えは左上の「☰」メニューから</div></div>",
+                unsafe_allow_html=True,
             )
+            c2, c3 = st.columns(2)
             gdf = db_game[db_game[game_player_col] == target_game_player].copy()
             if not gdf.empty:
                 gdf["Date_Only_Str"] = gdf["DateTime"].astype(str).str.slice(0, 10)
@@ -3445,23 +3506,11 @@ else:
                                 valid_metrics_h,
                                 key="m_tab4_h",
                             )
-                            if (
-                                "手の最大スピード" in target_metric_h
-                                and "バットスピード (km/h)" in final_gdf.columns
-                            ):
-                                final_gdf[target_metric_h] = pd.to_numeric(
-                                    final_gdf["バットスピード (km/h)"],
-                                    errors="coerce",
-                                ) / pd.to_numeric(
-                                    final_gdf[target_metric_h], errors="coerce"
-                                )
-                            else:
-                                final_gdf[target_metric_h] = pd.to_numeric(
-                                    final_gdf[target_metric_h], errors="coerce"
-                                )
+                            final_gdf[target_metric_h] = _extract_metric_series(
+                                final_gdf, target_metric_h
+                            ).replace([np.inf, -np.inf], np.nan)
                             SMALLER_IS_BETTER = any(
-                                k in target_metric_h
-                                for k in ["時間", "度", "誤差", "ブレ"]
+                                k in target_metric_h for k in ["時間", "誤差", "ブレ"]
                             )
                             final_gdf["StrikeZoneX"] = pd.to_numeric(
                                 final_gdf["StrikeZoneX"], errors="coerce"
@@ -3476,56 +3525,36 @@ else:
                             df_early = final_gdf[final_gdf[strike_col] != 2].copy()
                             df_two = final_gdf[final_gdf[strike_col] == 2].copy()
 
-                            def get_stats(target_df, metric, smaller_better):
-                                vdf_s = target_df.dropna(subset=[metric])
-                                if vdf_s.empty:
-                                    return 0, 0, 0
-                                avg = vdf_s[metric].mean()
-                                best = (
-                                    vdf_s[metric].min()
-                                    if smaller_better
-                                    else vdf_s[metric].max()
+                            is_range = any(k in target_metric_h for k in OV_NO_BEST)
+                            fmt = _metric_fmt(target_metric_h)
+                            cards = ""
+                            for title, part, bg in [
+                                ("全体", final_gdf, "linear-gradient(145deg,#334155,#0f172a)"),
+                                ("0,1ストライク", df_early, "linear-gradient(145deg,#1d4ed8,#0f172a)"),
+                                ("2ストライク", df_two, "linear-gradient(145deg,#b91c1c,#0f172a)"),
+                            ]:
+                                v = part[target_metric_h].dropna()
+                                if v.empty:
+                                    avg_txt, sub_txt = "-", "データなし"
+                                else:
+                                    avg_txt = f"{v.mean():{fmt}}"
+                                    if is_range:
+                                        sub_txt = f"範囲 <b>{v.min():{fmt}} 〜 {v.max():{fmt}}</b>"
+                                    elif SMALLER_IS_BETTER:
+                                        sub_txt = f"最小(Best) <b>{v.min():{fmt}}</b>"
+                                    else:
+                                        sub_txt = f"最高(Best) <b>{v.max():{fmt}}</b>"
+                                cards += (
+                                    f"<div class='zn-stat' style='background:{bg}'>"
+                                    f"<div class='t'>{title}</div><div class='l'>AVERAGE</div>"
+                                    f"<div class='v'>{avg_txt}</div>"
+                                    f"<div class='f'><span>{sub_txt}</span><span>計 {len(v)} 打席</span></div>"
+                                    f"</div>"
                                 )
-                                return avg, best, len(vdf_s)
-
-                            avg_total, best_total, cnt_total = get_stats(
-                                final_gdf, target_metric_h, SMALLER_IS_BETTER
+                            st.markdown(
+                                f"<div class='zn-stats'>{cards}</div>",
+                                unsafe_allow_html=True,
                             )
-                            avg_early, best_early, cnt_early = get_stats(
-                                df_early, target_metric_h, SMALLER_IS_BETTER
-                            )
-                            avg_two, best_two, cnt_two = get_stats(
-                                df_two, target_metric_h, SMALLER_IS_BETTER
-                            )
-                            fmt = (
-                                "{:.3f}"
-                                if "時間" in target_metric_h
-                                else (
-                                    "{:.2f}"
-                                    if "手の最大スピード" in target_metric_h
-                                    else "{:.1f}"
-                                )
-                            )
-                            label_best = (
-                                "最小(Best)" if SMALLER_IS_BETTER else "最高(Best)"
-                            )
-                            sum_c1, sum_c2, sum_c3 = st.columns(3)
-                            with sum_c1:
-                                sc1, sc2 = st.columns(2)
-                                sc1.metric("全体 平均", fmt.format(avg_total))
-                                sc2.metric(label_best, fmt.format(best_total))
-                                st.caption(f"計 {cnt_total} 打席")
-                            with sum_c2:
-                                sc3, sc4 = st.columns(2)
-                                sc3.metric("0,1S 平均", fmt.format(avg_early))
-                                sc4.metric(label_best, fmt.format(best_early))
-                                st.caption(f"計 {cnt_early} 打席")
-                            with sum_c3:
-                                sc5, sc6 = st.columns(2)
-                                sc5.metric("2S 平均", fmt.format(avg_two))
-                                sc6.metric(label_best, fmt.format(best_two))
-                                st.caption(f"計 {cnt_two} 打席")
-                            st.markdown("---")
                             view_mode = st.radio(
                                 "表示するヒートマップの状況を選択",
                                 ["全状況", "0,1ストライク", "2ストライク"],
@@ -3548,21 +3577,21 @@ else:
                                 ]
                             ).copy()
                             if not vdf_h.empty:
-                                fig_heat_g = _build_3x3_course_fig(
-                                    vdf_h,
-                                    target_metric_h,
-                                    target_metric_h,
-                                    height=460,
-                                    font_size=18,
-                                )
-                                st.plotly_chart(
-                                    fig_heat_g, config={"displayModeBar": False}
+                                vals_h = vdf_h[target_metric_h]
+                                st.markdown(
+                                    f"<div class='zn-frame' style='max-width:640px;margin-left:auto;margin-right:auto'>"
+                                    f"<div class='zn-head'><span class='zn-name'>📊 {_esc(target_metric_h)}</span>"
+                                    f"<span class='zn-diff'>{_esc(view_mode)}</span></div>"
+                                    f"{_zone_panel_html(target_game_player, vdf_h, vals_h, target_metric_h)}"
+                                    f"</div>",
+                                    unsafe_allow_html=True,
                                 )
                             else:
                                 st.warning(
                                     f"{view_mode} の有効なデータがありません。"
                                 )
-                            st.dataframe(final_gdf, use_container_width=True)
+                            with st.expander("📑 打席データを表で見る"):
+                                st.dataframe(final_gdf, use_container_width=True)
             else:
                 st.warning(f"{target_game_player} の試合データがありません。")
         else:
