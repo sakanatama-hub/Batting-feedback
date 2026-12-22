@@ -100,6 +100,20 @@ def _get_player_photo_url(player: str) -> str:
     return ""
 
 
+def _resolve_player_option(target_player: str, candidates: list[str]) -> str:
+    if not target_player or not candidates:
+        return target_player
+    if target_player in candidates:
+        return target_player
+    m = re.match(r"^(#\d+)\b", str(target_player).strip())
+    if m:
+        prefix = m.group(1) + " "
+        for c in candidates:
+            if str(c).startswith(prefix):
+                return c
+    return target_player
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def _fetch_photo_data_uri(photo_url: str) -> str:
     if not photo_url:
@@ -874,6 +888,7 @@ def _pick_random_players(candidates, count, previous=None):
     if len(candidates) <= count:
         return list(candidates)
     prev_set = set(previous or [])
+    picked = random.sample(candidates, count)
     for _ in range(8):
         picked = random.sample(candidates, count)
         if set(picked) != prev_set:
@@ -882,28 +897,37 @@ def _pick_random_players(candidates, count, previous=None):
 
 
 def render_home_photo_strip(active_players):
-    """ホーム画面の最上部に、登録済み選手写真を毎回ランダムに並べて表示し、押すと個人分析へ遷移する。"""
+    """ホーム画面の最上部に、登録済み選手写真をランダムに並べて表示し、押すと個人分析へ遷移する。"""
     candidates = [p for p in active_players if _get_player_photo_url(p)]
     if not candidates:
         candidates = list(PLAYER_PHOTOS.keys())
     if not candidates:
         return
     count = min(6, len(candidates))
-    prev_picked = st.session_state.get("home_photo_strip")
-    picked = _pick_random_players(candidates, count, prev_picked)
-    st.session_state["home_photo_strip"] = picked
-    draw_seq = int(st.session_state.get("home_photo_draw_seq", 0)) + 1
-    st.session_state["home_photo_draw_seq"] = draw_seq
+
+    current_strip = st.session_state.get("home_photo_strip")
+    valid_strip = [p for p in (current_strip or []) if p in candidates and _get_player_photo_url(p)]
+    if len(valid_strip) < count:
+        valid_strip = _pick_random_players(candidates, count, current_strip)
+        st.session_state["home_photo_strip"] = valid_strip
 
     shown = [
         (p, _fetch_photo_data_uri(_get_player_photo_url(p)))
-        for p in picked
+        for p in valid_strip[:count]
     ]
     shown = [(p, uri) for p, uri in shown if uri]
     if not shown:
         return
 
     with st.container(border=True):
+        top_l, top_r = st.columns([8, 1.5])
+        with top_r:
+            if st.button("🔀 入れ替え", key="home_photo_shuffle", use_container_width=True):
+                st.session_state["home_photo_strip"] = _pick_random_players(
+                    candidates, count, valid_strip
+                )
+                st.rerun()
+
         cols = st.columns(len(shown))
         for idx, (col, (p, uri)) in enumerate(zip(cols, shown)):
             with col:
@@ -916,7 +940,7 @@ def render_home_photo_strip(active_players):
                 )
                 if st.button(
                     "個人分析へ",
-                    key=f"home_photo_btn_{draw_seq}_{idx}",
+                    key=f"home_photo_btn_{idx}",
                     use_container_width=True,
                 ):
                     st.session_state["_pending_nav"] = ("👤 個人分析", p)
@@ -1767,6 +1791,16 @@ else:
     )
     PAGES = [P_HOME, P_PERSONAL, P_COMPARE] + ([P_REGISTER] if is_admin else []) + [P_GAME]
 
+    existing_players_sb = []
+    if not db_df.empty:
+        player_col_sb = (
+            "Player Name" if "Player Name" in db_df.columns else db_df.columns[-1]
+        )
+        existing_players_sb = sort_players_by_number(
+            db_df[player_col_sb].dropna().unique().tolist()
+        )
+    options_sb = ["-- 選手を選択してください --"] + existing_players_sb
+
     # ホーム写真クリック等による保留中の画面・選手遷移をウィジェット描画前に適用
     pending_nav = st.session_state.pop("_pending_nav", None)
     if pending_nav is not None:
@@ -1774,9 +1808,20 @@ else:
         if target_page in PAGES:
             st.session_state["nav_page"] = target_page
         if target_player:
-            st.session_state["_sel_player"] = target_player
-            st.session_state["sidebar_personal_player"] = target_player
+            resolved_player = _resolve_player_option(target_player, existing_players_sb)
+            st.session_state["_sel_player"] = resolved_player
+            st.session_state["sidebar_personal_player"] = (
+                resolved_player if resolved_player in options_sb else options_sb[0]
+            )
         st.session_state["p_view"] = "全項目一覧"
+
+    if "nav_page" not in st.session_state or st.session_state["nav_page"] not in PAGES:
+        st.session_state["nav_page"] = P_HOME
+    if "sidebar_personal_player" not in st.session_state or st.session_state["sidebar_personal_player"] not in options_sb:
+        prev_sel = st.session_state.get("_sel_player")
+        st.session_state["sidebar_personal_player"] = (
+            prev_sel if prev_sel in options_sb else options_sb[0]
+        )
 
     st.markdown(NAV_CSS, unsafe_allow_html=True)
 
@@ -1785,23 +1830,9 @@ else:
         st.markdown("### ⚾️ TOYOTA BASEBALL")
         page = st.radio("メニュー", PAGES, key="nav_page", label_visibility="collapsed")
         if page == P_PERSONAL and not db_df.empty:
-            player_col_sb = (
-                "Player Name" if "Player Name" in db_df.columns else db_df.columns[-1]
-            )
-            existing_players_sb = sort_players_by_number(
-                db_df[player_col_sb].dropna().unique().tolist()
-            )
-            options_sb = ["-- 選手を選択してください --"] + existing_players_sb
-            prev_sel_sb = st.session_state.get("_sel_player")
-            default_idx_sb = (
-                options_sb.index(prev_sel_sb)
-                if prev_sel_sb in existing_players_sb
-                else 0
-            )
             chosen_sb = st.selectbox(
                 "👤 分析する選手を選択",
                 options_sb,
-                index=default_idx_sb,
                 key="sidebar_personal_player",
             )
             if chosen_sb != options_sb[0]:
