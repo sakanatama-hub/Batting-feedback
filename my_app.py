@@ -61,7 +61,6 @@ PLAYER_HANDS = {
     "#35 永濱 晃汰": "左",
 }
 PLAYERS = list(PLAYER_HANDS.keys())
-
 PLAYER_PHOTOS = {
     "#1 熊田 任洋": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/1%20%E7%86%8A%E7%94%B0.png",
     "#2 逢澤 崚介": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/2%20%E9%80%A2%E6%BE%A4.png",
@@ -84,6 +83,13 @@ PLAYER_PHOTOS = {
     "#39 柳 元珍": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/39%20%E6%9F%B3.png",
     "#99 尾瀬 雄大": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/99%20%E5%B0%BE%E7%80%AC.png",
 }
+
+KMH_TO_MPH = 0.621
+BLASTS_COL = "Blasts"
+SQUARED_UP = "ミート力(Squared Up %)"
+SQUARED_UP_RATIO = "_squared_up_ratio"
+PERIODS = ["最新7日分", "最新30日分", "全期間"]
+PERIOD_DAYS = {"最新7日分": 7, "最新30日分": 30, "全期間": None}
 
 
 def _build_pw_to_player_map():
@@ -108,6 +114,13 @@ def _filter_valid_players(player_list):
             continue
         out.append(s)
     return out
+
+
+def sort_players_by_number(player_list):
+    def extract_num(s):
+        match = re.search(r"#(\d+)", s)
+        return int(match.group(1)) if match else 999
+    return sorted(player_list, key=extract_num)
 
 
 def _order_players_with_login(player_list, login_player=None):
@@ -236,6 +249,29 @@ def load_knn_model():
     if not loaded_from_pkl or not is_model_fitted(model):
         model = create_fallback_knn_model()
     return model
+
+
+def _resolve_col(columns, key):
+    cols = [str(c) for c in columns]
+    for c in cols:
+        if c.startswith(key):
+            return c
+    for c in cols:
+        if key in c:
+            return c
+    return None
+
+
+def _to_num(series):
+    return pd.to_numeric(
+        series.astype(str)
+        .str.replace("km/h", "", case=False)
+        .str.replace("kmh", "", case=False)
+        .str.replace("mph", "", case=False)
+        .str.replace("°", "")
+        .str.strip(),
+        errors="coerce",
+    )
 
 
 def calculate_xwoba_xba_df(df, model):
@@ -372,17 +408,43 @@ def save_to_github(new_df, path):
     )
 
 
+def _lerp_rgb(c1, c2, t):
+    t = float(np.clip(t, 0.0, 1.0))
+    return tuple(int(round(a + (b - a) * t)) for a, b in zip(c1, c2))
+
+
+def _meat_gradient_color(val: float):
+    """ミート力(%)の色付け:
+    50%以下: 濃い青, 50-65%: 濃い青→白, 60-70%付近(65%): 白, 65-80%: 白→濃い赤, 80%以上: 濃い赤"""
+    dark_blue = (0, 0, 255)
+    white = (255, 255, 255)
+    dark_red = (255, 0, 0)
+    if val <= 50.0:
+        rgb = dark_blue
+    elif val < 65.0:
+        rgb = _lerp_rgb(dark_blue, white, (val - 50.0) / 15.0)
+    elif val <= 80.0:
+        rgb = _lerp_rgb(white, dark_red, (val - 65.0) / 15.0)
+    else:
+        rgb = dark_red
+    luminance = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
+    fg = "black" if luminance > 145 else "white"
+    return f"rgba({rgb[0]}, {rgb[1]}, {rgb[2]}, 0.92)", fg
+
+
 def get_color(val, metric_name, row_idx=None, eff_val=None):
     if val == 0 or pd.isna(val):
         return "rgba(255, 255, 255, 0.1)", "white"
     if "ミート力" in metric_name:
-        if val >= 35.0:
+        return _meat_gradient_color(float(val))
+    if "Blasts" in metric_name:
+        if val >= 180.0:
             return "rgba(255, 0, 0, 0.9)", "white"
-        elif val > 30.0:
+        elif val >= 165.0:
             return "rgba(255, 182, 193, 0.9)", "black"
-        elif val >= 25.0:
+        elif val >= 150.0:
             return "rgba(255, 255, 255, 0.9)", "black"
-        elif val > 20.0:
+        elif val >= 135.0:
             return "rgba(173, 216, 230, 0.9)", "black"
         else:
             return "rgba(0, 0, 255, 0.9)", "white"
@@ -547,20 +609,6 @@ def get_color(val, metric_name, row_idx=None, eff_val=None):
     return color, f_color
 
 
-def sort_players_by_number(player_list):
-    def extract_num(s):
-        match = re.search(r"#(\d+)", s)
-        return int(match.group(1)) if match else 999
-
-    return sorted(player_list, key=extract_num)
-
-
-SQUARED_UP = "ミート力(Squared Up %)"
-SQUARED_UP_RATIO = "_squared_up_ratio"
-PERIODS = ["最新7日分", "最新30日分", "全期間"]
-PERIOD_DAYS = {"最新7日分": 7, "最新30日分": 30, "全期間": None}
-
-
 def add_squared_up(df):
     """1球ごとに打球速度・バットスピード・投球速度が3つとも揃っている打球のみ計算。
     比率 >= 0.95 なら 100.0、未満なら 0.0 を格納し、平均で95%以上の割合(%)になる。"""
@@ -596,6 +644,39 @@ def add_squared_up(df):
         df.insert(insert_pos, SQUARED_UP, is_sq)
     df[SQUARED_UP_RATIO] = ratio
     return df
+
+
+def compute_blasts_series(df, meat_col=SQUARED_UP, bat_col=None):
+    """指定範囲内のミート力(平均%)を参照して Blasts を算出する。
+    例: ミート力85%・バットスピード104km/h -> 0.85 * 100 + 104 * 0.621 = 149.584
+    """
+    if df is None or df.empty:
+        return pd.Series(dtype=float)
+    if bat_col is None:
+        bat_col = _resolve_col(df.columns, "バットスピード")
+    if bat_col is None:
+        return pd.Series(np.nan, index=df.index, dtype=float)
+    bat_mph = _to_num(df[bat_col]) * KMH_TO_MPH
+    meat_series = (
+        _to_num(df[meat_col])
+        if (meat_col and meat_col in df.columns)
+        else pd.Series(np.nan, index=df.index, dtype=float)
+    )
+    range_meat_pct = meat_series.dropna().mean()
+    if pd.isna(range_meat_pct):
+        return pd.Series(np.nan, index=df.index, dtype=float)
+    if range_meat_pct <= 1.0:
+        range_meat_pct = range_meat_pct * 100.0
+    blasts = (range_meat_pct / 100.0) * 100.0 + bat_mph
+    return blasts.where(bat_mph.notna())
+
+
+def add_blasts_to_df(df, meat_col=SQUARED_UP):
+    if df is None or df.empty:
+        return df
+    out = df.copy()
+    out[BLASTS_COL] = compute_blasts_series(out, meat_col=meat_col)
+    return out
 
 
 def latest_days(df, player_col, n_days, day_col=None, skip=0):
@@ -665,6 +746,7 @@ HOME_METRICS = [
     ("スイング時間", "スイング時間", True, 3, "秒"),
     ("打球速度", "打球速度", False, 1, "km/h"),
     ("ミート力", SQUARED_UP, False, 1, "%"),
+    (BLASTS_COL, BLASTS_COL, False, 1, ""),
     ("xwOBA", "xwOBA", False, 3, ""),
     ("xBA", "xBA", False, 3, ""),
     ("飛距離", "飛距離", False, 1, ""),
@@ -702,33 +784,12 @@ def _short_name(player):
     return _esc(player)
 
 
-def _resolve_col(columns, key):
-    cols = [str(c) for c in columns]
-    for c in cols:
-        if c.startswith(key):
-            return c
-    for c in cols:
-        if key in c:
-            return c
-    return None
-
-
-def _to_num(series):
-    return pd.to_numeric(
-        series.astype(str)
-        .str.replace("km/h", "", case=False)
-        .str.replace("kmh", "", case=False)
-        .str.replace("°", "")
-        .str.strip(),
-        errors="coerce",
-    )
-
-
 @st.cache_data(show_spinner=False)
 def prepare_home_data(df, _model):
     if df is None or df.empty:
         return pd.DataFrame(), {}
     d = calculate_xwoba_xba_df(df.copy(), _model)
+    d = add_blasts_to_df(d)
     player_col = "Player Name" if "Player Name" in d.columns else d.columns[-1]
     cond_col = (
         "スイング条件"
@@ -1501,6 +1562,7 @@ def render_home_tab(db_df, model, is_admin=False, login_player=None):
 # =========================================================
 OV_KEYWORDS = [
     "ミート力",
+    BLASTS_COL,
     "スコア",
     "速度",
     "角度",
@@ -1518,6 +1580,7 @@ OV_EXCLUDED_METRICS = [
     "オンプレーンスコア",
     "体とバットの角度スコア",
     "体の回転による加速スコア",
+    "オンプレーン効率",
 ]
 OV_KEY_METRICS = [
     ("バットスピード", "バットスピード", False, 1, "km/h"),
@@ -1536,6 +1599,7 @@ OV_DIGITS3 = ["時間", "手の最大スピード", "xwOBA", "xBA"]
 OV_NO_BEST = ["角度", "方向", "アッパー"]
 OV_COLOR_RULES = [
     "ミート力",
+    BLASTS_COL,
     "xwOBA",
     "xBA",
     "バット角度",
@@ -1639,6 +1703,7 @@ def prepare_overview_data(df, _model):
     if df is None or df.empty:
         return pd.DataFrame(), []
     d = calculate_xwoba_xba_df(df.copy(), _model)
+    d = add_blasts_to_df(d)
     player_col = "Player Name" if "Player Name" in d.columns else d.columns[-1]
     cond_col = (
         "スイング条件"
@@ -1713,7 +1778,8 @@ def _score_value_by_color_rule(val, mode):
     elif mode == "exit_velo":
         score = (v - 120.0) / (160.0 - 120.0) * 10.0
     elif mode == "squared_up":
-        score = (v - 15.0) / (40.0 - 15.0) * 10.0
+        # 35%以下で0点、90%以上で10点
+        score = (v - 35.0) / (90.0 - 35.0) * 10.0
     elif mode == "launch_angle":
         score = v / 13.0 * 10.0 if v <= 13.0 else (24.0 - v) / (24.0 - 13.0) * 10.0
     elif mode == "power":
@@ -1983,7 +2049,19 @@ def render_player_overview(db_df, model, player):
     if base.empty:
         st.warning("条件に一致するデータがありません。")
         return
-    cur_all = latest_days(base, "player", PERIOD_DAYS[period], day_col="Day")
+    cur_all = latest_days(base, "player", PERIOD_DAYS[period], day_col="Day").copy()
+    # 指定範囲内のミート力(平均%)を参照して選手ごとに Blasts を再計算
+    meat_col_ov = _resolve_col(cur_all.columns, "ミート力")
+    bat_col_ov = _resolve_col(cur_all.columns, "バットスピード")
+    if meat_col_ov and bat_col_ov:
+        blasts_vals = pd.Series(np.nan, index=cur_all.index, dtype=float)
+        for p_name, grp in cur_all.groupby("player"):
+            blasts_vals.loc[grp.index] = compute_blasts_series(
+                grp, meat_col=meat_col_ov, bat_col=bat_col_ov
+            )
+        cur_all[BLASTS_COL] = blasts_vals
+        if BLASTS_COL not in metrics and blasts_vals.dropna().any():
+            metrics.append(BLASTS_COL)
     me = cur_all[cur_all["player"] == player]
     if me.empty:
         st.warning(
@@ -2198,6 +2276,7 @@ def _prepare_player_course_df(db_df, model, player_col, selected_player):
 def _get_valid_metrics(pdf):
     keywords = [
         "ミート力",
+        BLASTS_COL,
         "加速",
         "スコア",
         "速度",
@@ -2212,12 +2291,13 @@ def _get_valid_metrics(pdf):
         "xwOBA",
         "xBA",
     ]
+    excluded = set(COURSE_EXCLUDED_METRICS) | set(OV_EXCLUDED_METRICS)
     valid_metrics = [
         c
         for c in pdf.columns
         if any(k in str(c) for k in keywords)
         and not _is_pitch_speed(c)
-        and not any(ex in str(c) for ex in COURSE_EXCLUDED_METRICS)
+        and not any(ex in str(c) for ex in excluded)
     ]
     valid_metrics = [
         c
@@ -2227,6 +2307,7 @@ def _get_valid_metrics(pdf):
     priority = [
         "xwOBA",
         "xBA",
+        BLASTS_COL,
         "バットスピード (km/h)",
         "スイング時間 (秒)",
         "アッパースイング度 (°)",
@@ -2237,6 +2318,9 @@ def _get_valid_metrics(pdf):
 
 
 def _extract_metric_series(vdf, metric_name):
+    if metric_name == BLASTS_COL:
+        meat_col = _resolve_col(vdf.columns, "ミート力") or SQUARED_UP
+        return compute_blasts_series(vdf, meat_col=meat_col)
     if "手の最大スピード" in metric_name and "バットスピード (km/h)" in vdf.columns:
         return pd.to_numeric(
             vdf["バットスピード (km/h)"], errors="coerce"
@@ -2255,7 +2339,18 @@ def _compute_team_rank_info(
     ):
         return None, None, None
     tmp = all_vdf.copy()
-    tmp["_mval"] = _extract_metric_series(tmp, metric_name)
+    if metric_name == BLASTS_COL:
+        meat_col = _resolve_col(tmp.columns, "ミート力") or SQUARED_UP
+        bat_col = _resolve_col(tmp.columns, "バットスピード")
+        b_series = pd.Series(np.nan, index=tmp.index, dtype=float)
+        if bat_col:
+            for _, grp in tmp.groupby(player_col):
+                b_series.loc[grp.index] = compute_blasts_series(
+                    grp, meat_col=meat_col, bat_col=bat_col
+                )
+        tmp["_mval"] = b_series
+    else:
+        tmp["_mval"] = _extract_metric_series(tmp, metric_name)
     tmp = tmp.dropna(subset=["_mval"])
     if tmp.empty:
         return None, None, None
@@ -2568,6 +2663,8 @@ def render_player_course_grid(
     n_days = PERIOD_DAYS.get(period)
     vdf = latest_days(pdf[mask], player_col, n_days).copy()
     all_vdf = latest_days(all_df[all_mask], player_col, n_days).copy()
+    if not vdf.empty:
+        vdf = add_blasts_to_df(vdf)
     rng_txt = period
     if not vdf.empty:
         rng_txt += f"（{vdf['Date_Only'].min()}〜{vdf['Date_Only'].max()}）"
@@ -2861,7 +2958,8 @@ def render_player_angle_speed_tab(db_df, model, player_col, selected_player):
                 default=all_possible_conds,
                 key="cond_angle_tab",
             )
-    valid_metrics = _get_valid_metrics(pdf)
+    pdf_b = add_blasts_to_df(pdf)
+    valid_metrics = _get_valid_metrics(pdf_b)
     with c2:
         target_metric = st.selectbox("分析指標", valid_metrics, key="m_angle_tab")
     mask = pdf[cond_col].isin(sel_conds)
@@ -2873,6 +2971,7 @@ def render_player_angle_speed_tab(db_df, model, player_col, selected_player):
     if vdf.empty:
         st.warning("⚠️ 一致するデータがありません。")
         return
+    vdf = add_blasts_to_df(vdf)
     angle_col_name = next(
         (
             c
@@ -3141,6 +3240,7 @@ COMPARE_SCALES = [
     ("打球角度", 8.0),
     ("手の最大スピード", 0.25),
     ("ミート力", 15.0),
+    (BLASTS_COL, 15.0),
     ("xwOBA", 0.1),
     ("xBA", 0.1),
     ("バットスピード", 6.0),
@@ -3153,6 +3253,8 @@ COMPARE_SCALES = [
 def _resolve_metric_in_df(df, metric_label):
     if df is None or df.empty:
         return None
+    if metric_label == BLASTS_COL:
+        return BLASTS_COL
     if metric_label in df.columns:
         return metric_label
     key = re.sub(r"\s*\(.*?\)", "", str(metric_label)).strip()
@@ -3439,6 +3541,7 @@ def render_compare_tab(db_df, db_game, model, login_player=None):
         p_prac = latest_days(
             calculate_xwoba_xba_df(p_prac, model), player_col, PERIOD_DAYS[period]
         )
+        p_prac = add_blasts_to_df(p_prac)
         p_game = pd.DataFrame()
         if db_game is not None and not db_game.empty:
             g_pcol = (
@@ -3453,6 +3556,7 @@ def render_compare_tab(db_df, db_game, model, login_player=None):
                 p_game = latest_days(
                     calculate_xwoba_xba_df(p_game, model), g_pcol, PERIOD_DAYS[period]
                 )
+                p_game = add_blasts_to_df(p_game)
         p_hand = PLAYER_HANDS.get(target_player, "右")
         st.markdown(
             f"<div class='zn-vs'>{_player_face_html(target_player, f'PRACTICE 練習（{p_hand}打）')}"
@@ -3507,6 +3611,7 @@ def render_compare_tab(db_df, db_game, model, login_player=None):
     df_all = latest_days(
         calculate_xwoba_xba_df(db_df.copy(), model), player_col, PERIOD_DAYS[period]
     )
+    df_all = add_blasts_to_df(df_all)
     target_metric = c4.selectbox(
         "📊 比較する指標", _get_valid_metrics(df_all), key="cmp_other_metric"
     )
@@ -3744,6 +3849,7 @@ def render_game_tab(db_game, model, target_player):
         + ")"
     )
     all_g = calculate_xwoba_xba_df(all_g.dropna(subset=["_day"]), model)
+    all_g = add_blasts_to_df(all_g)
     mine = all_g[all_g[player_col] == target_player]
     if mine.empty:
         st.warning(f"{target_player} の試合データがありません。")
@@ -3797,18 +3903,21 @@ def render_game_tab(db_game, model, target_player):
         pool = all_g[(all_g["_day"].dt.date >= lo) & (all_g["_day"].dt.date <= hi)]
     else:
         pool = all_g
-    mine = pool[pool[player_col] == target_player]
+    mine = pool[pool[player_col] == target_player].copy()
     if mine.empty:
         st.warning("選択された期間に一致するデータがありません。")
         return
     cats = ["全試合"] + sorted(mine["試合区別"].dropna().unique().tolist())
     category = c2.selectbox("試合種別を選択", cats, key="cat_tab4")
     if category != "全試合":
-        pool, mine = pool[pool["試合区別"] == category], mine[mine["試合区別"] == category]
+        pool = pool[pool["試合区別"] == category].copy()
+        mine = mine[mine["試合区別"] == category].copy()
     matches = ["全試合合計"] + sorted(mine["_match"].unique().tolist(), reverse=True)
     match = c3.selectbox("試合（対戦相手）を選択", matches, key="match_tab4")
     if match != "全試合合計":
-        pool, mine = pool[pool["_match"] == match], mine[mine["_match"] == match]
+        pool = pool[pool["_match"] == match].copy()
+        mine = mine[mine["_match"] == match].copy()
+    mine = add_blasts_to_df(mine)
     view_mode = st.radio(
         "9分割図に表示する状況",
         ["全状況", "0,1ストライク", "2ストライク"],
