@@ -28,7 +28,6 @@ SZ_X_MIN, SZ_X_MAX = -28.8, 28.8
 SZ_X_TH1, SZ_X_TH2 = -9.6, 9.6
 SZ_Y_MIN, SZ_Y_MAX = 45.0, 110.0
 SZ_Y_TH1, SZ_Y_TH2 = 66.6, 88.3
-
 COURSE_EXCLUDED_METRICS = [
     "オンプレーンスコア",
     "体とバットの角度スコア",
@@ -61,6 +60,106 @@ PLAYER_HANDS = {
     "#35 永濱 晃汰": "左",
 }
 PLAYERS = list(PLAYER_HANDS.keys())
+
+# --- 選手別 育成シート定義 ---
+DEVELOPMENT_SHEETS = {
+    "#1 熊田 任洋": [
+        (
+            "(打撃)",
+            [
+                ("OPS1.000以上", None),
+                ("バットスピード試合平均107km/h以上", "game_bat_speed_avg"),
+                ("出塁率.500以上", None),
+            ],
+        ),
+        ("(守備)", [("失策3以内、守備率99%以上", None)]),
+        ("(走塁)", [("盗塁10以上", None)]),
+    ],
+    "#2 逢澤 崚介": [
+        (
+            "(攻撃)",
+            [
+                ("出塁率.500", None),
+                ("長打率.550", None),
+                ("2スト出塁率.400以上", None),
+                ("アッパースイング度8~12度", "practice_upper_avg"),
+            ],
+        ),
+        ("(守備)", [("捕球ミス0、ショートスロー乱れ0", None)]),
+        ("(走塁)", [("全試合盗塁企画数10回、決断シャッフルGO企画5回", None)]),
+    ],
+    "#3 三塚 武蔵": [
+        (
+            "(攻撃)",
+            [
+                ("長打率.500", None),
+                ("ワンショット率20%", None),
+                ("0,1S時スイングスピード平均116km/h", "game_01s_bat_speed_avg"),
+                ("監督がサインを出せるようにする", None),
+            ],
+        ),
+        ("(守備)", [("守備率99%以上", None)]),
+        ("(走塁)", [("盗塁タイム3.34秒", None)]),
+    ],
+    "#4 北村 祥治": [
+        ("(攻撃)", [("2ストライク後出塁率.380", None)]),
+        ("(守備)", [("守備率100%、球際率80%", None)]),
+    ],
+    "#5 前田 健伸": [
+        (
+            "(攻撃)",
+            [
+                ("OPS.900以上、長打率.500、2ストライク後出塁率.333、ワンショット率15%以上", None),
+            ],
+        ),
+        ("(守備)", [("年間守備率98.5%", None)]),
+    ],
+    "#6 佐藤 勇基": [
+        ("(攻撃)", [("OPS.800以上、1球BT70%以上", None)]),
+        ("(守備)", [("年間守備率99.5%以上、球際捕球率80%以上", None)]),
+        ("(走塁)", [("インパクト主動2塁⇨ホーム6.6秒以下、動く前盗塁企画5", None)]),
+    ],
+    "#7 西村 友哉": [
+        ("(攻撃)", [("出塁率.400以上、2ストライク後出塁率.300", None)]),
+        ("(守備)", [("全試合補殺率70%以上", None)]),
+        ("(走塁)", [("JABA10盗塁", None)]),
+    ],
+    "#8 和田 佳大": [
+        ("(攻撃)", [("ワンショット率23%、QAB60%", None)]),
+        ("(守備)", [("守備率99.2%", None)]),
+        ("(走塁)", [("JABA盗塁数6個", None)]),
+    ],
+    "#9 今泉 颯太": [
+        ("(攻撃)", [("長打率.500、2ストライク後出塁率.350、得点圏打率.333", None)]),
+        ("(守備)", [("失策3送球ミス0", None)]),
+        ("(走塁)", [("盗塁全試合10個以上、20mTTタイム2.94以内", None)]),
+    ],
+    "#10 福井 章吾": [
+        ("(攻撃)", [("QAB55%以上、出塁率.350", None)]),
+        ("(守備)", [("後逸率0.25%以下、2塁送球60%以上、盗塁阻止率60%以上", None)]),
+    ],
+    "#22 高祖 健輔": [
+        ("(攻撃)", [("QAB55%以上", None)]),
+        ("(守備)", [("後輩捕手の知識UP", None)]),
+    ],
+    "#23 箱山 遥人": [
+        (
+            "(攻撃)",
+            [
+                ("OPS.680以上", None),
+                ("ワンショット率15%以上", None),
+                ("2S後出塁率.330以上", None),
+                ("打球速度170km/h以上", "practice_ev_max"),
+            ],
+        ),
+        ("(守備)", [("盗塁阻止率60%以上、ストライク率70%以上、後逸率95%以上、年間基礎練習2.5万球", None)]),
+    ],
+    "#27 小畑 尋規": [
+        ("(攻撃)", [("AB打球率30%", None)]),
+        ("(守備)", [("守備率100%", None)]),
+    ],
+}
+
 PLAYER_PHOTOS = {
     "#1 熊田 任洋": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/1%20%E7%86%8A%E7%94%B0.png",
     "#2 逢澤 崚介": "https://raw.githubusercontent.com/sakanatama-hub/Batting-feedback/main/.devcontainer/2%20%E9%80%A2%E6%BE%A4.png",
@@ -120,6 +219,7 @@ def sort_players_by_number(player_list):
     def extract_num(s):
         match = re.search(r"#(\d+)", s)
         return int(match.group(1)) if match else 999
+
     return sorted(player_list, key=extract_num)
 
 
@@ -1646,6 +1746,20 @@ OV_CSS = """
 .ov-photo-cap{margin-top:10px;color:#fff;font-weight:700;font-size:1rem}
 .ov-photo-empty{height:390px;display:flex;align-items:center;justify-content:center;
   border-radius:12px;background:rgba(255,255,255,.06);color:#cbd5e1;font-size:.95rem}
+.ov-dev-card{border-radius:14px;padding:12px 14px;background:linear-gradient(160deg,#1e293b,#0f172a);
+  border:1px solid rgba(96,165,250,.4);box-shadow:0 4px 14px rgba(0,0,0,.3);color:#fff}
+.ov-dev-title{font-size:.98rem;font-weight:800;margin-bottom:8px;padding-bottom:6px;
+  border-bottom:2px solid #3b82f6;color:#f8fafc}
+.ov-dev-table{width:100%;border-collapse:collapse;font-size:.82rem;line-height:1.45}
+.ov-dev-table th{background:rgba(59,130,246,.22);color:#e2e8f0;padding:6px 8px;
+  border:1px solid rgba(255,255,255,.16);text-align:left;font-weight:800}
+.ov-dev-table td{padding:7px 8px;border:1px solid rgba(255,255,255,.14);vertical-align:top}
+.ov-dev-cat{display:inline-block;background:rgba(251,191,36,.2);color:#fde68a;
+  border:1px solid rgba(251,191,36,.45);border-radius:4px;padding:0 5px;
+  font-size:.72rem;font-weight:800;margin-right:4px}
+.ov-dev-item{margin:2px 0}
+.ov-dev-cur-val{color:#4ade80;font-weight:800;white-space:nowrap}
+.ov-dev-cur-na{color:#94a3b8;font-size:.78rem;white-space:nowrap}
 .ov-detail-box{border-radius:12px;padding:10px 14px;margin:4px 0 14px;
   background:rgba(36,59,85,.35);border:1px solid rgba(255,255,255,.16)}
 .cb-hero-card{border-radius:16px;padding:14px;background:linear-gradient(135deg,#1e293b,#0f172a);
@@ -1845,7 +1959,92 @@ def _build_mini_hex_fig(
     return fig
 
 
-def _render_hex_radar(cur_all, metrics, player):
+def _get_dev_sheet_for_player(player):
+    if not player:
+        return None
+    if player in DEVELOPMENT_SHEETS:
+        return DEVELOPMENT_SHEETS[player]
+    m = re.match(r"^(#\d+)\b", str(player).strip())
+    if m:
+        prefix = m.group(1) + " "
+        for k, v in DEVELOPMENT_SHEETS.items():
+            if k.startswith(prefix):
+                return v
+    return None
+
+
+def _calc_dev_sheet_current(metric_key, player, me_practice_df, game_df):
+    if not metric_key:
+        return "数値なし", False
+    if metric_key == "practice_upper_avg":
+        if me_practice_df is not None and not me_practice_df.empty:
+            up_col = _resolve_col(me_practice_df.columns, "アッパースイング度")
+            if up_col:
+                vals = _to_num(me_practice_df[up_col]).dropna()
+                if not vals.empty:
+                    return f"{vals.mean():.1f}°", True
+        return "数値なし", False
+    if metric_key == "practice_ev_max":
+        if me_practice_df is not None and not me_practice_df.empty:
+            ev_col = _resolve_col(me_practice_df.columns, "打球速度")
+            if ev_col:
+                vals = _to_num(me_practice_df[ev_col]).dropna()
+                if not vals.empty:
+                    return f"{vals.max():.1f}km/h", True
+        return "数値なし", False
+    if metric_key in ("game_bat_speed_avg", "game_01s_bat_speed_avg"):
+        if game_df is not None and not game_df.empty:
+            g_pcol = "Player Name" if "Player Name" in game_df.columns else game_df.columns[-1]
+            p_game = game_df[game_df[g_pcol].apply(lambda x: _is_login_player(x, player))].copy()
+            if not p_game.empty:
+                bat_col = _resolve_col(p_game.columns, "バットスピード")
+                if bat_col:
+                    if metric_key == "game_01s_bat_speed_avg" and len(p_game.columns) >= 3:
+                        strike_col = p_game.columns[2]
+                        s_vals = pd.to_numeric(p_game[strike_col], errors="coerce")
+                        p_game = p_game[s_vals != 2]
+                    vals = _to_num(p_game[bat_col]).dropna()
+                    if not vals.empty:
+                        return f"{vals.mean():.1f}km/h", True
+        return "数値なし", False
+    return "数値なし", False
+
+
+def _render_dev_sheet_html(player, me_practice_df, game_df):
+    sheet = _get_dev_sheet_for_player(player)
+    if not sheet:
+        return (
+            "<div class='ov-dev-card'>"
+            "<div class='ov-dev-title'>📋 育成シート</div>"
+            "<div style='font-size:.85rem;color:#94a3b8;padding:12px 4px;'>この選手の育成シートは未登録です。</div>"
+            "</div>"
+        )
+    rows_html = []
+    for cat, items in sheet:
+        goal_lines = []
+        cur_lines = []
+        for goal_txt, metric_key in items:
+            cur_txt, has_val = _calc_dev_sheet_current(metric_key, player, me_practice_df, game_df)
+            cur_cls = "ov-dev-cur-val" if has_val else "ov-dev-cur-na"
+            goal_lines.append(f"<div class='ov-dev-item'>{_esc(goal_txt)}</div>")
+            cur_lines.append(f"<div class='ov-dev-item {cur_cls}'>{_esc(cur_txt)}</div>")
+        rows_html.append(
+            "<tr>"
+            f"<td><span class='ov-dev-cat'>{_esc(cat)}</span>{''.join(goal_lines)}</td>"
+            f"<td>{''.join(cur_lines)}</td>"
+            "</tr>"
+        )
+    return (
+        "<div class='ov-dev-card'>"
+        "<div class='ov-dev-title'>📋 育成シート</div>"
+        "<table class='ov-dev-table'>"
+        "<thead><tr><th style='width:72%'>目標</th><th style='width:28%'>現状</th></tr></thead>"
+        f"<tbody>{''.join(rows_html)}</tbody>"
+        "</table></div>"
+    )
+
+
+def _render_hex_radar(cur_all, metrics, player, me_practice_df=None, game_df=None):
     labels, player_scores, team_scores = [], [], []
     players_in_period = cur_all["player"].dropna().unique().tolist()
     all_totals = {p: 0.0 for p in players_in_period}
@@ -1890,7 +2089,12 @@ def _render_hex_radar(cur_all, metrics, player):
         )
     is_elite = tier_cls == "ov-hex-red"
     elite_badge = "<span class='ov-elite'>🔥 TOP 33% 好成績</span>" if is_elite else ""
-    col_radar, col_photo = st.columns([1.45, 1.0])
+    col_dev, col_radar, col_photo = st.columns([1.25, 1.35, 0.95])
+    with col_dev:
+        st.markdown(
+            _render_dev_sheet_html(player, me_practice_df, game_df),
+            unsafe_allow_html=True,
+        )
     with col_radar, st.container(key="hex_elite" if is_elite else "hex_normal"):
         st.markdown(
             f"<div class='ov-hex-banner {tier_cls}'>{elite_badge}"
@@ -2018,7 +2222,7 @@ def _spark_measured_days(me_df, all_df, col, color="#4a90d9", height=155):
     return fig
 
 
-def render_player_overview(db_df, model, player):
+def render_player_overview(db_df, model, player, db_game=None):
     data, metrics = prepare_overview_data(db_df, model)
     if data.empty or not metrics:
         st.info("集計できる指標データがありません。")
@@ -2072,7 +2276,7 @@ def render_player_overview(db_df, model, player):
         f"**{player}** ／ 期間: **{period}**（{me['Day'].min():%Y-%m-%d}〜{me['Day'].max():%Y-%m-%d}） ／ "
         f"条件: {', '.join(sel_conds)} ／ n={len(me)}"
     )
-    _render_hex_radar(cur_all, metrics, player)
+    _render_hex_radar(cur_all, metrics, player, me_practice_df=me, game_df=db_game)
     player_means_df = cur_all.groupby("player")[metrics].mean()
     team_means = player_means_df.mean()
     st.subheader("⭐ 主要3項目")
@@ -3233,7 +3437,6 @@ ZONE_CSS = """
   background:linear-gradient(135deg,rgba(239,68,68,.22),rgba(59,130,246,.3))}
 </style>
 """
-
 COMPARE_SCALES = [
     ("時間", 0.015),
     ("アッパースイング度", 5.0),
@@ -4458,7 +4661,7 @@ else:
                 key="p_view",
             )
             if p_view == "全項目一覧":
-                render_player_overview(db_df, knn_model, selected_player)
+                render_player_overview(db_df, knn_model, selected_player, db_game=db_game)
             elif p_view == "コース別分析":
                 render_player_course_grid(
                     db_df, knn_model, player_col, selected_player, is_admin=is_admin
@@ -4504,59 +4707,58 @@ else:
                                 "ExitVelocity": "打球速度",
                                 "PitchBallVelocity": "投球速度",
                                 "LaunchAngle": "打球角度",
-                                "ExitDirection": "打球方向",
-                                "Spin": "回転数",
+                                "DirectionAngle": "打球方向",
                                 "Distance": "飛距離",
-                                "SpinDirection": "回転方向",
+                                "Blast": "Blasts",
                             }
-                            input_df = input_df.rename(columns=cmap)
-                            date_str = p_reg_date.strftime("%Y-%m-%d")
-                            input_df["DateTime"] = (
-                                date_str
-                                + " "
-                                + input_df["time_col"].astype(str).str.strip()
+                            input_df = input_df.rename(
+                                columns={
+                                    k: v
+                                    for k, v in cmap.items()
+                                    if k in input_df.columns
+                                }
                             )
                             input_df["Player Name"] = p_reg_player
+                            input_df["DateTime"] = (
+                                f"{p_reg_date.strftime('%Y-%m-%d')} "
+                                + input_df["time_col"].astype(str)
+                            )
+                            input_df = input_df.drop(columns=["time_col"])
                             if "スイング条件" not in input_df.columns:
-                                input_df["スイング条件"] = "未設定"
-                            latest_db = load_data_from_github(GITHUB_FILE_PATH)
-                            updated_db = (
-                                pd.concat([latest_db, input_df], ignore_index=True)
-                                if not latest_db.empty
-                                else input_df
+                                if len(input_df.columns) >= 21:
+                                    input_df["スイング条件"] = input_df.iloc[:, 20]
+                                else:
+                                    input_df["スイング条件"] = "未設定"
+                            updated_df = pd.concat(
+                                [db_practice_raw, input_df], ignore_index=True
                             )
-                            success, message = save_to_github(
-                                updated_db, GITHUB_FILE_PATH
-                            )
-                            if success:
-                                st.success("✅ 練習データを保存しました！")
-                                st.balloons()
+                            ok, msg = save_to_github(updated_df, GITHUB_FILE_PATH)
+                            if ok:
+                                st.success(
+                                    f"✅ {p_reg_player} の練習データを登録しました！"
+                                )
+                                st.cache_data.clear()
                             else:
-                                st.error(f"❌ 失敗: {message}")
+                                st.error(f"❌ 失敗: {msg}")
                 except Exception as e:
-                    st.error(f"❌ エラー: {e}")
+                    st.error(f"エラー: {e}")
         with sub_tab_game:
-            c1, c2, c3 = st.columns(3)
+            c1, c2, c3, c4 = st.columns(4)
             with c1:
                 g_reg_player = st.selectbox(
-                    "登録する選手を選択", reg_players_sorted, key="reg_p_game"
+                    "選手を選択", reg_players_sorted, key="reg_p_game"
                 )
             with c2:
                 g_reg_date = st.date_input(
-                    "打撃日を選択", value=datetime.date.today(), key="reg_d_game"
+                    "試合日", value=datetime.date.today(), key="reg_d_game"
                 )
             with c3:
-                game_category = st.selectbox(
-                    "試合区別",
-                    [
-                        "オープン戦",
-                        "紅白戦",
-                        "JAVA大会",
-                        "二大大会",
-                        "二大大会予選",
-                        "その他",
-                    ],
-                    key="reg_cat_game",
+                g_opponent = st.text_input("対戦相手", value="", key="reg_opp")
+            with c4:
+                g_category = st.selectbox(
+                    "試合種別",
+                    ["公式戦", "OP戦", "練習試合", "その他"],
+                    key="reg_cat",
                 )
             g_uploaded_file = st.file_uploader(
                 "試合のExcelファイルをアップロード (.xlsx)",
@@ -4565,54 +4767,38 @@ else:
             )
             if g_uploaded_file is not None:
                 try:
-                    input_df = pd.read_excel(g_uploaded_file)
-                    input_df["試合区別"] = game_category
-                    if "コース" in input_df.columns:
-                        coords = input_df["コース"].apply(convert_course_to_coord)
-                        input_df["StrikeZoneX"] = [c[0] for c in coords]
-                        input_df["StrikeZoneY"] = [c[1] for c in coords]
+                    g_input_df = pd.read_excel(g_uploaded_file)
                     if st.button("試合データをGitHubへ保存"):
-                        with st.spinner("保存中..."):
-                            time_col_name = input_df.columns[0]
-                            cmap = {
-                                time_col_name: "time_col",
-                                "ExitVelocity": "打球速度",
-                                "PitchBallVelocity": "投球速度",
-                                "LaunchAngle": "打球角度",
-                                "ExitDirection": "打球方向",
-                                "Spin": "回転数",
-                                "Distance": "飛距離",
-                                "SpinDirection": "回転方向",
-                            }
-                            input_df = input_df.rename(columns=cmap)
-                            date_str = g_reg_date.strftime("%Y-%m-%d")
-                            input_df["DateTime"] = (
-                                date_str
-                                + " "
-                                + input_df["time_col"].astype(str).str.strip()
-                            )
-                            input_df["Player Name"] = g_reg_player
-                            if "スイング条件" not in input_df.columns:
-                                input_df["スイング条件"] = "未設定"
-                            latest_db = load_data_from_github(GITHUB_GAME_FILE_PATH)
-                            updated_db = (
-                                pd.concat([latest_db, input_df], ignore_index=True)
-                                if not latest_db.empty
-                                else input_df
-                            )
-                            success, message = save_to_github(
-                                updated_db, GITHUB_GAME_FILE_PATH
-                            )
-                            if success:
-                                st.success(f"✅ [{game_category}] データを保存しました！")
-                                st.balloons()
-                            else:
-                                st.error(f"❌ 失敗: {message}")
+                        if not g_opponent.strip():
+                            st.error("対戦相手を入力してください。")
+                        else:
+                            with st.spinner("保存中..."):
+                                g_input_df["対戦相手"] = g_opponent.strip()
+                                g_input_df["試合区別"] = g_category
+                                g_input_df["Player Name"] = g_reg_player
+                                g_input_df["DateTime"] = (
+                                    f"{g_reg_date.strftime('%Y-%m-%d')} "
+                                    + g_input_df.iloc[:, 0].astype(str)
+                                )
+                                updated_game = pd.concat(
+                                    [db_game_raw, g_input_df], ignore_index=True
+                                )
+                                ok, msg = save_to_github(
+                                    updated_game, GITHUB_GAME_FILE_PATH
+                                )
+                                if ok:
+                                    st.success(
+                                        f"✅ {g_reg_player} の試合データを登録しました！"
+                                    )
+                                    st.cache_data.clear()
+                                else:
+                                    st.error(f"❌ 失敗: {msg}")
                 except Exception as e:
-                    st.error(f"❌ エラー: {e}")
-    if page == P_MEAT_TABLE and is_admin:
+                    st.error(f"エラー: {e}")
+    if page == P_MEAT_TABLE:
         render_admin_meat_table_tab(db_df, db_game, selected_year)
     if page == P_GAME:
-        render_game_tab(
-            db_game, knn_model, target_game_player if not db_game.empty else None
-        )
+        if target_game_player:
+            render_game_tab(db_game, knn_model, target_game_player)
+        elif db_game.empty:
+            st.info(f"{selected_year}年の試合データ (game_data.csv) が登録されていません。")
