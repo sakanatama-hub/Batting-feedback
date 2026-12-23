@@ -61,7 +61,7 @@ PLAYER_HANDS = {
 }
 PLAYERS = list(PLAYER_HANDS.keys())
 
-# --- 選手別 育成シート定義 ---
+# --- 選手別 育成シート定義（「、」で区切っていた目標も1項目ずつ縦並びに分割） ---
 DEVELOPMENT_SHEETS = {
     "#1 熊田 任洋": [
         (
@@ -72,7 +72,13 @@ DEVELOPMENT_SHEETS = {
                 ("出塁率.500以上", None),
             ],
         ),
-        ("(守備)", [("失策3以内、守備率99%以上", None)]),
+        (
+            "(守備)",
+            [
+                ("失策3以内", None),
+                ("守備率99%以上", None),
+            ],
+        ),
         ("(走塁)", [("盗塁10以上", None)]),
     ],
     "#2 逢澤 崚介": [
@@ -85,8 +91,20 @@ DEVELOPMENT_SHEETS = {
                 ("アッパースイング度8~12度", "practice_upper_avg"),
             ],
         ),
-        ("(守備)", [("捕球ミス0、ショートスロー乱れ0", None)]),
-        ("(走塁)", [("全試合盗塁企画数10回、決断シャッフルGO企画5回", None)]),
+        (
+            "(守備)",
+            [
+                ("捕球ミス0", None),
+                ("ショートスロー乱れ0", None),
+            ],
+        ),
+        (
+            "(走塁)",
+            [
+                ("全試合盗塁企画数10回", None),
+                ("決断シャッフルGO企画5回", None),
+            ],
+        ),
     ],
     "#3 三塚 武蔵": [
         (
@@ -103,40 +121,111 @@ DEVELOPMENT_SHEETS = {
     ],
     "#4 北村 祥治": [
         ("(攻撃)", [("2ストライク後出塁率.380", None)]),
-        ("(守備)", [("守備率100%、球際率80%", None)]),
+        (
+            "(守備)",
+            [
+                ("守備率100%", None),
+                ("球際率80%", None),
+            ],
+        ),
     ],
     "#5 前田 健伸": [
         (
             "(攻撃)",
             [
-                ("OPS.900以上、長打率.500、2ストライク後出塁率.333、ワンショット率15%以上", None),
+                ("OPS.900以上", None),
+                ("長打率.500", None),
+                ("2ストライク後出塁率.333", None),
+                ("ワンショット率15%以上", None),
             ],
         ),
         ("(守備)", [("年間守備率98.5%", None)]),
     ],
     "#6 佐藤 勇基": [
-        ("(攻撃)", [("OPS.800以上、1球BT70%以上", None)]),
-        ("(守備)", [("年間守備率99.5%以上、球際捕球率80%以上", None)]),
-        ("(走塁)", [("インパクト主動2塁⇨ホーム6.6秒以下、動く前盗塁企画5", None)]),
+        (
+            "(攻撃)",
+            [
+                ("OPS.800以上", None),
+                ("1球BT70%以上", None),
+            ],
+        ),
+        (
+            "(守備)",
+            [
+                ("年間守備率99.5%以上", None),
+                ("球際捕球率80%以上", None),
+            ],
+        ),
+        (
+            "(走塁)",
+            [
+                ("インパクト主動2塁⇨ホーム6.6秒以下", None),
+                ("動く前盗塁企画5", None),
+            ],
+        ),
     ],
     "#7 西村 友哉": [
-        ("(攻撃)", [("出塁率.400以上、2ストライク後出塁率.300", None)]),
+        (
+            "(攻撃)",
+            [
+                ("出塁率.400以上", None),
+                ("2ストライク後出塁率.300", None),
+            ],
+        ),
         ("(守備)", [("全試合補殺率70%以上", None)]),
         ("(走塁)", [("JABA10盗塁", None)]),
     ],
     "#8 和田 佳大": [
-        ("(攻撃)", [("ワンショット率23%、QAB60%", None)]),
+        (
+            "(攻撃)",
+            [
+                ("ワンショット率23%", None),
+                ("QAB60%", None),
+            ],
+        ),
         ("(守備)", [("守備率99.2%", None)]),
         ("(走塁)", [("JABA盗塁数6個", None)]),
     ],
     "#9 今泉 颯太": [
-        ("(攻撃)", [("長打率.500、2ストライク後出塁率.350、得点圏打率.333", None)]),
-        ("(守備)", [("失策3送球ミス0", None)]),
-        ("(走塁)", [("盗塁全試合10個以上、20mTTタイム2.94以内", None)]),
+        (
+            "(攻撃)",
+            [
+                ("長打率.500", None),
+                ("2ストライク後出塁率.350", None),
+                ("得点圏打率.333", None),
+            ],
+        ),
+        (
+            "(守備)",
+            [
+                ("失策3", None),
+                ("送球ミス0", None),
+            ],
+        ),
+        (
+            "(走塁)",
+            [
+                ("盗塁全試合10個以上", None),
+                ("20mTTタイム2.94以内", None),
+            ],
+        ),
     ],
     "#10 福井 章吾": [
-        ("(攻撃)", [("QAB55%以上、出塁率.350", None)]),
-        ("(守備)", [("後逸率0.25%以下、2塁送球60%以上、盗塁阻止率60%以上", None)]),
+        (
+            "(攻撃)",
+            [
+                ("QAB55%以上", None),
+                ("出塁率.350", None),
+            ],
+        ),
+        (
+            "(守備)",
+            [
+                ("後逸率0.25%以下", None),
+                ("2塁送球60%以上", None),
+                ("盗塁阻止率60%以上", None),
+            ],
+        ),
     ],
     "#22 高祖 健輔": [
         ("(攻撃)", [("QAB55%以上", None)]),
@@ -152,7 +241,15 @@ DEVELOPMENT_SHEETS = {
                 ("打球速度170km/h以上", "practice_ev_max"),
             ],
         ),
-        ("(守備)", [("盗塁阻止率60%以上、ストライク率70%以上、後逸率95%以上、年間基礎練習2.5万球", None)]),
+        (
+            "(守備)",
+            [
+                ("盗塁阻止率60%以上", None),
+                ("ストライク率70%以上", None),
+                ("後逸率95%以上", None),
+                ("年間基礎練習2.5万球", None),
+            ],
+        ),
     ],
     "#27 小畑 尋規": [
         ("(攻撃)", [("AB打球率30%", None)]),
@@ -1727,36 +1824,43 @@ OV_CSS = """
 .ov-tsub{font-size:.75rem;opacity:.92;margin-top:2px}
 .ov-rank{display:inline-block;padding:1px 7px;border-radius:999px;
   background:rgba(0,0,0,.28);font-weight:700;margin-left:4px}
-.ov-hex-banner{border-radius:14px;padding:14px 18px;margin:6px 0 12px;
-  box-shadow:0 2px 10px rgba(0,0,0,.22);font-weight:700}
+.ov-hex-banner{border-radius:14px;padding:12px 16px;margin:0 0 8px;
+  box-shadow:0 2px 10px rgba(0,0,0,.22);font-weight:700;box-sizing:border-box}
 .ov-hex-red{background:linear-gradient(120deg,#7f1d1d,#dc2626 55%,#f97316);color:#fff;
-  border:2px solid #fbbf24;box-shadow:0 0 22px rgba(239,68,68,.65);font-size:1.05rem}
+  border:2px solid #fbbf24;box-shadow:0 0 22px rgba(239,68,68,.65);font-size:1.02rem}
 .ov-elite{display:inline-block;background:linear-gradient(135deg,#fde68a,#f59e0b);color:#7f1d1d;
   font-weight:900;border-radius:999px;padding:2px 12px;margin-right:8px}
 .ov-photo-card.elite{background:linear-gradient(160deg,#b91c1c,#450a0a);border:3px solid #ef4444;
   box-shadow:0 0 24px rgba(239,68,68,.65)}
-.st-key-hex_elite{border:3px solid #ef4444 !important;border-radius:16px;padding:8px;
+.st-key-hex_elite,.st-key-hex_normal{height:480px !important;box-sizing:border-box;
+  border-radius:14px;padding:10px;display:flex;flex-direction:column;justify-content:space-between}
+.st-key-hex_normal{border:1px solid rgba(255,255,255,.16);
+  background:linear-gradient(160deg,#1e293b,#0f172a);box-shadow:0 4px 14px rgba(0,0,0,.3)}
+.st-key-hex_elite{border:3px solid #ef4444 !important;
   background:radial-gradient(circle at 50% 45%,rgba(239,68,68,.20),rgba(127,29,29,.06));
   box-shadow:0 0 24px rgba(239,68,68,.45)}
 .ov-hex-blue{background:#eff6ff;color:#1e3a8a;border:2px solid #3b82f6}
 .ov-hex-white{background:#ffffff;color:#111827;border:2px solid #cbd5e1}
-.ov-photo-card{border-radius:14px;padding:12px;background:linear-gradient(135deg,#1e293b,#0f172a);
-  border:1px solid rgba(255,255,255,.16);box-shadow:0 4px 14px rgba(0,0,0,.3);text-align:center}
-.ov-photo-card img{border-radius:12px;height:390px;width:100%;object-fit:cover;object-position:top;display:block}
-.ov-photo-cap{margin-top:10px;color:#fff;font-weight:700;font-size:1rem}
-.ov-photo-empty{height:390px;display:flex;align-items:center;justify-content:center;
+.ov-photo-card{height:480px;box-sizing:border-box;border-radius:14px;padding:12px;
+  background:linear-gradient(135deg,#1e293b,#0f172a);border:1px solid rgba(255,255,255,.16);
+  box-shadow:0 4px 14px rgba(0,0,0,.3);text-align:center;
+  display:flex;flex-direction:column;justify-content:space-between}
+.ov-photo-card img{border-radius:12px;height:416px;width:100%;object-fit:cover;object-position:top;display:block}
+.ov-photo-cap{margin-top:8px;color:#fff;font-weight:700;font-size:1rem;line-height:1.2}
+.ov-photo-empty{height:416px;display:flex;align-items:center;justify-content:center;
   border-radius:12px;background:rgba(255,255,255,.06);color:#cbd5e1;font-size:.95rem}
-.ov-dev-card{border-radius:14px;padding:12px 14px;background:linear-gradient(160deg,#1e293b,#0f172a);
+.ov-dev-card{height:480px;box-sizing:border-box;overflow-y:auto;border-radius:14px;padding:12px 14px;
+  background:linear-gradient(160deg,#1e293b,#0f172a);
   border:1px solid rgba(96,165,250,.4);box-shadow:0 4px 14px rgba(0,0,0,.3);color:#fff}
 .ov-dev-title{font-size:.98rem;font-weight:800;margin-bottom:8px;padding-bottom:6px;
   border-bottom:2px solid #3b82f6;color:#f8fafc}
-.ov-dev-table{width:100%;border-collapse:collapse;font-size:.82rem;line-height:1.45}
+.ov-dev-table{width:100%;border-collapse:collapse;font-size:.81rem;line-height:1.45}
 .ov-dev-table th{background:rgba(59,130,246,.22);color:#e2e8f0;padding:6px 8px;
-  border:1px solid rgba(255,255,255,.16);text-align:left;font-weight:800}
-.ov-dev-table td{padding:7px 8px;border:1px solid rgba(255,255,255,.14);vertical-align:top}
+  border:1px solid rgba(255,255,255,.16);text-align:left;font-weight:800;position:sticky;top:0}
+.ov-dev-table td{padding:6px 8px;border:1px solid rgba(255,255,255,.14);vertical-align:top}
 .ov-dev-cat{display:inline-block;background:rgba(251,191,36,.2);color:#fde68a;
   border:1px solid rgba(251,191,36,.45);border-radius:4px;padding:0 5px;
-  font-size:.72rem;font-weight:800;margin-right:4px}
+  font-size:.72rem;font-weight:800;margin-bottom:3px}
 .ov-dev-item{margin:2px 0}
 .ov-dev-cur-val{color:#4ade80;font-weight:800;white-space:nowrap}
 .ov-dev-cur-na{color:#94a3b8;font-size:.78rem;white-space:nowrap}
@@ -2031,7 +2135,7 @@ def _render_dev_sheet_html(player, me_practice_df, game_df):
         rows_html.append(
             "<tr>"
             f"<td><span class='ov-dev-cat'>{_esc(cat)}</span>{''.join(goal_lines)}</td>"
-            f"<td>{''.join(cur_lines)}</td>"
+            f"<td><div style='height:19px;'></div>{''.join(cur_lines)}</td>"
             "</tr>"
         )
     return (
@@ -2135,8 +2239,9 @@ def _render_hex_radar(cur_all, metrics, player, me_practice_df=None, game_df=Non
                 ),
                 bgcolor="rgba(15, 23, 42, 0.35)",
             ),
-            height=430,
-            margin=dict(l=40, r=40, t=30, b=30),
+            paper_bgcolor="rgba(0,0,0,0)",
+            height=396,
+            margin=dict(l=40, r=40, t=24, b=20),
             legend=dict(
                 orientation="h", yanchor="bottom", y=1.04, xanchor="center", x=0.5
             ),
@@ -4673,132 +4778,104 @@ else:
     if page == P_COMPARE:
         render_compare_tab(db_df, db_game, knn_model, login_player=login_player)
     if page == P_REGISTER:
-        st.title("📝 データ登録")
-        sub_tab_practice, sub_tab_game = st.tabs(
-            ["🏋️ 練習データ登録", "🏟️ 試合データ登録"]
+        st.title("🔴 CSV登録")
+        st.warning("⚠️ 「練習用データ」は練習タブへ、「試合用データ」は試合タブへ反映されます。")
+        data_type = st.radio(
+            "登録先を選択", ["練習用データ (data.csv)", "試合用データ (game_data.csv)"]
         )
-        reg_players_sorted = sort_players_by_number(_filter_valid_players(PLAYERS))
-        with sub_tab_practice:
-            c1, c2 = st.columns(2)
-            with c1:
-                p_reg_player = st.selectbox(
-                    "登録する選手を選択", reg_players_sorted, key="reg_p_practice"
-                )
-            with c2:
-                p_reg_date = st.date_input(
-                    "打撃日を選択",
-                    value=datetime.date.today(),
-                    key="reg_d_practice",
-                )
-            p_uploaded_file = st.file_uploader(
-                "練習のExcelファイルをアップロード (.xlsx)",
-                type=["xlsx"],
-                key="file_practice",
-            )
-            if p_uploaded_file is not None:
-                try:
-                    input_df = pd.read_excel(p_uploaded_file)
-                    input_df["試合区別"] = "練習"
-                    if st.button("練習データをGitHubへ保存"):
-                        with st.spinner("保存中..."):
-                            time_col_name = input_df.columns[0]
-                            cmap = {
-                                time_col_name: "time_col",
-                                "ExitVelocity": "打球速度",
-                                "PitchBallVelocity": "投球速度",
-                                "LaunchAngle": "打球角度",
-                                "DirectionAngle": "打球方向",
-                                "Distance": "飛距離",
-                                "Blast": "Blasts",
-                            }
-                            input_df = input_df.rename(
-                                columns={
-                                    k: v
-                                    for k, v in cmap.items()
-                                    if k in input_df.columns
-                                }
-                            )
-                            input_df["Player Name"] = p_reg_player
-                            input_df["DateTime"] = (
-                                f"{p_reg_date.strftime('%Y-%m-%d')} "
-                                + input_df["time_col"].astype(str)
-                            )
-                            input_df = input_df.drop(columns=["time_col"])
-                            if "スイング条件" not in input_df.columns:
-                                if len(input_df.columns) >= 21:
-                                    input_df["スイング条件"] = input_df.iloc[:, 20]
-                                else:
-                                    input_df["スイング条件"] = "未設定"
-                            updated_df = pd.concat(
-                                [db_practice_raw, input_df], ignore_index=True
-                            )
-                            ok, msg = save_to_github(updated_df, GITHUB_FILE_PATH)
-                            if ok:
-                                st.success(
-                                    f"✅ {p_reg_player} の練習データを登録しました！"
-                                )
-                                st.cache_data.clear()
-                            else:
-                                st.error(f"❌ 失敗: {msg}")
-                except Exception as e:
-                    st.error(f"エラー: {e}")
-        with sub_tab_game:
-            c1, c2, c3, c4 = st.columns(4)
-            with c1:
-                g_reg_player = st.selectbox(
-                    "選手を選択", reg_players_sorted, key="reg_p_game"
-                )
-            with c2:
-                g_reg_date = st.date_input(
-                    "試合日", value=datetime.date.today(), key="reg_d_game"
-                )
-            with c3:
-                g_opponent = st.text_input("対戦相手", value="", key="reg_opp")
-            with c4:
-                g_category = st.selectbox(
-                    "試合種別",
-                    ["公式戦", "OP戦", "練習試合", "その他"],
-                    key="reg_cat",
-                )
-            g_uploaded_file = st.file_uploader(
-                "試合のExcelファイルをアップロード (.xlsx)",
-                type=["xlsx"],
-                key="file_game",
-            )
-            if g_uploaded_file is not None:
-                try:
-                    g_input_df = pd.read_excel(g_uploaded_file)
-                    if st.button("試合データをGitHubへ保存"):
-                        if not g_opponent.strip():
-                            st.error("対戦相手を入力してください。")
+        file = st.file_uploader("CSVファイルをアップロード", type="csv")
+        if file:
+            raw_df = pd.read_csv(file, header=None, dtype=str)
+            header_idx = None
+            for i in range(min(30, len(raw_df))):
+                if "DateTime" in str(raw_df.iloc[i].values):
+                    header_idx = i
+                    break
+            if header_idx is not None:
+                df_new = raw_df.iloc[header_idx + 1 :].copy()
+                df_new.columns = [
+                    str(c).strip() for c in raw_df.iloc[header_idx].values
+                ]
+                df_new = df_new.dropna(subset=["DateTime"])
+                if "練習用" in data_type:
+                    df_new["スイング条件"] = (
+                        raw_df.iloc[header_idx + 1 :, 20].values
+                        if raw_df.shape[1] > 20
+                        else "未設定"
+                    )
+                    file_path, current_db = GITHUB_FILE_PATH, db_practice_raw
+                    player_val = st.selectbox(
+                        "登録選手を選択",
+                        [""] + sort_players_by_number(PLAYERS),
+                    )
+                    if st.button("GitHubに保存"):
+                        if not player_val:
+                            st.error("選手を選択してください。")
                         else:
-                            with st.spinner("保存中..."):
-                                g_input_df["対戦相手"] = g_opponent.strip()
-                                g_input_df["試合区別"] = g_category
-                                g_input_df["Player Name"] = g_reg_player
-                                g_input_df["DateTime"] = (
-                                    f"{g_reg_date.strftime('%Y-%m-%d')} "
-                                    + g_input_df.iloc[:, 0].astype(str)
-                                )
-                                updated_game = pd.concat(
-                                    [db_game_raw, g_input_df], ignore_index=True
-                                )
-                                ok, msg = save_to_github(
-                                    updated_game, GITHUB_GAME_FILE_PATH
-                                )
-                                if ok:
-                                    st.success(
-                                        f"✅ {g_reg_player} の試合データを登録しました！"
+                            df_new["Player Name"] = player_val
+                            combined = pd.concat(
+                                [current_db, df_new], ignore_index=True
+                            ).drop_duplicates(
+                                subset=["DateTime", "Player Name"], keep="last"
+                            )
+                            ok, msg = save_to_github(combined, file_path)
+                            if ok:
+                                st.success("保存成功！")
+                                st.cache_data.clear()
+                                st.rerun()
+                            else:
+                                st.error(msg)
+                else:
+                    file_path, current_db = GITHUB_GAME_FILE_PATH, db_game_raw
+                    st.info("試合用CSVを全選手一括で登録します。")
+                    col_o, col_p, col_s, col_c = (
+                        df_new.columns[0],
+                        df_new.columns[1],
+                        df_new.columns[2],
+                        df_new.columns[3],
+                    )
+                    opponent_name = st.text_input("対戦相手名を入力")
+                    game_cat = st.selectbox("試合種別", ["OP戦", "公式戦"])
+                    if st.button("試合データを一括保存"):
+                        if not opponent_name:
+                            st.error("対戦相手名を入力してください。")
+                        else:
+                            df_new[col_o] = opponent_name
+                            df_new["試合区別"] = game_cat
+                            df_new["Player Name"] = (
+                                df_new[col_p]
+                                .astype(str)
+                                .apply(
+                                    lambda x: next(
+                                        (p for p in PLAYERS if p in x or x in p), x
                                     )
-                                    st.cache_data.clear()
-                                else:
-                                    st.error(f"❌ 失敗: {msg}")
-                except Exception as e:
-                    st.error(f"エラー: {e}")
-    if page == P_MEAT_TABLE:
-        render_admin_meat_table_tab(db_df, db_game, selected_year)
+                                )
+                            )
+                            coords = df_new[col_c].apply(convert_course_to_coord)
+                            df_new["StrikeZoneX"] = [c[0] for c in coords]
+                            df_new["StrikeZoneY"] = [c[1] for c in coords]
+                            combined = pd.concat(
+                                [current_db, df_new], ignore_index=True
+                            ).drop_duplicates(
+                                subset=["DateTime", "Player Name"], keep="last"
+                            )
+                            ok, msg = save_to_github(combined, file_path)
+                            if ok:
+                                st.success(f"試合データ({game_cat})を保存しました！")
+                                st.cache_data.clear()
+                                st.rerun()
+                            else:
+                                st.error(msg)
+    if page == P_MEAT_TABLE and is_admin:
+        render_admin_meat_table_tab(db_practice, db_game, selected_year)
     if page == P_GAME:
-        if target_game_player:
-            render_game_tab(db_game, knn_model, target_game_player)
-        elif db_game.empty:
+        if db_game.empty:
+            st.title("🏟️ 試合分析")
             st.info(f"{selected_year}年の試合データ (game_data.csv) が登録されていません。")
+        elif not target_game_player:
+            st.title("🏟️ 試合分析")
+            st.info(
+                "左上の「☰」メニューを開き、サイドバーから選手を選択してください。"
+            )
+        else:
+            render_game_tab(db_game, knn_model, target_game_player)
