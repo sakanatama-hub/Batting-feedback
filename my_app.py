@@ -1781,7 +1781,7 @@ GD_FIELDERS = {
 }
 GD_POS_CHAR = {c: i + 1 for i, c in enumerate("投捕一二三遊左中右")}
 # 失策は「遊失」のようにポジションの後ろに「失」（盗塁失敗は失策に含めない）
-GD_ERROR_RE = re.compile(r"([投捕一二三遊左中右])犠?失")
+GD_ERROR_RE = re.compile(r"([投捕一二三遊左中右])(?:犠[打飛]?)?失")
 # 投球コース番号 → (行: 0=上のボール球〜4=下のボール球, 列: 0=右打者の内側のボール球〜4=外側のボール球)
 GD_COURSE_RC = {
     1: (1, 1), 2: (2, 1), 3: (3, 1), 4: (1, 2), 5: (2, 2), 6: (3, 2),
@@ -1790,6 +1790,8 @@ GD_COURSE_RC = {
     15: (0, 1), 16: (4, 1), 17: (0, 2), 18: (4, 2), 19: (0, 3), 20: (4, 3),
     21: (0, 4), 22: (1, 4), 23: (2, 4), 24: (3, 4), 25: (4, 4),
 }
+# 投球位置の座標でのストライクゾーンの範囲（1マス57）
+GD_ZONE_X0, GD_ZONE_X1, GD_ZONE_Y0, GD_ZONE_Y1, GD_CELL = 65, 236, 64, 235, 57
 GD_COURSE_OPTIONS = [
     "内角高め", "真ん中高め", "外角高め", "内角真ん中", "ど真ん中", "外角真ん中",
     "内角低め", "真ん中低め", "外角低め",
@@ -1869,9 +1871,14 @@ def _gd_datetime(series):
     return pd.to_datetime(s, errors="coerce", format="mixed")
 
 
+def _gd_result_text(result):
+    """打席結果の表記をそろえる（投ギ野＝投犠野、投ギ失＝投犠失）"""
+    return re.sub(r"[ギぎ]", "犠", _nfkc(result))
+
+
 def _gd_classify(result):
-    """打席結果の文字（右安・左２・空三振・中犠飛など）を種類に分ける"""
-    s = _nfkc(result)
+    """打席結果の文字（右安・左２・空三振・中犠飛・投ギ野など）を種類に分ける"""
+    s = _gd_result_text(result)
     if not s or "盗塁" in s:  # 盗塁の成否は打席の結果ではない
         return ""
     if "敬遠" in s or "故意" in s:
@@ -2058,7 +2065,7 @@ def _gd_fielding(row):
         if pos in GD_FIELDERS:
             rec.setdefault(pos, [0, 0, 0])[i] += 1
 
-    result, pa = _nfkc(row["打席結果"]), row["_pa"]
+    result, pa = _gd_result_text(row["打席結果"]), row["_pa"]
     chain = []
     for tok in re.split(r"[-‐→>]", _nfkc(row["捕球順"]).upper().replace(".0", "")):
         m = re.search(r"\d", tok)
@@ -2134,6 +2141,13 @@ def build_game_tables(raw):
     col = np.array([v[1] if isinstance(v, tuple) else -1 for v in rc])
     # 列を「0=内角のボール球 〜 4=外角のボール球」にそろえる（左打者は左右反対）
     d["_col"] = np.where((d["_bhand"] == "左") & (col >= 0), 4 - col, col)
+
+    # 投球位置は投手側から見た向きなので、左右を反転して捕手目線にする
+    for new, name in {"_px": "投球位置x座標", "_py": "投球位置y座標",
+                      "_hx": "打球位置x座標", "_hy": "打球位置y座標"}.items():
+        d[new] = _gd_num(d[name]) if name in d.columns else np.nan
+    d["_px"] = GD_ZONE_X0 + GD_ZONE_X1 - d["_px"]
+    d["_dir"] = d["打球方向"].map(_nfkc) if "打球方向" in d.columns else ""
 
     half = [d[GD_ID], d["_inn"], d["表/裏"]]
     has_next = d.groupby(half, sort=False).cumcount(ascending=False) > 0
@@ -2377,6 +2391,197 @@ def _gd_course_mask(t, picks):
     return m
 
 
+GD_CHART_BG = "#0f172a"
+GD_HITS = ["1B", "2B", "3B", "HR"]
+GD_NOT_AB = ["", "BB", "IBB", "HBP", "SF", "SH", "CI"]
+# (表示名, 色, 印, 大きさ)
+GD_PITCH_STYLES = [
+    ("ボール", "#94a3b8", "circle-open", 9),
+    ("見逃し", "#e2e8f0", "square", 9),
+    ("ファウル", "#199e70", "diamond", 11),
+    ("空振り", "#3987e5", "x", 10),
+    ("打球", "#d95926", "circle", 12),
+]
+
+
+def _gd_chart_layout(fig, xr, yr, legend=True):
+    fig.update_layout(
+        height=470, margin=dict(l=6, r=6, t=6, b=64, autoexpand=False), dragmode=False,
+        paper_bgcolor=GD_CHART_BG, plot_bgcolor=GD_CHART_BG,
+        font=dict(color="#e2e8f0", size=12), showlegend=legend,
+        legend=dict(orientation="h", x=0.5, xanchor="center", y=0, yanchor="top",
+                    font=dict(color="#e2e8f0", size=12), itemsizing="constant"),
+        xaxis=dict(range=xr, visible=False, fixedrange=True, constrain="domain"),
+        yaxis=dict(range=yr, visible=False, fixedrange=True, scaleanchor="x",
+                   constrain="domain"),
+    )
+    return fig
+
+
+def _gd_zone_frame(fig, hand):
+    """ストライクゾーンの線と、内角・外角の表示（捕手目線）"""
+    for i in range(1, 3):
+        for a, b in (((GD_ZONE_X0 + i * GD_CELL, GD_ZONE_Y0), (GD_ZONE_X0 + i * GD_CELL, GD_ZONE_Y1)),
+                     ((GD_ZONE_X0, GD_ZONE_Y0 + i * GD_CELL), (GD_ZONE_X1, GD_ZONE_Y0 + i * GD_CELL))):
+            fig.add_shape(type="line", x0=a[0], y0=a[1], x1=b[0], y1=b[1],
+                          line=dict(color="rgba(226,232,240,.3)", width=1), layer="below")
+    fig.add_shape(type="rect", x0=GD_ZONE_X0, x1=GD_ZONE_X1, y0=GD_ZONE_Y0, y1=GD_ZONE_Y1,
+                  line=dict(color="#e2e8f0", width=2.5))
+    left, right = ("外角", "内角") if hand == "左" else ("内角", "外角")
+    for x, t in ((GD_ZONE_X0 + GD_CELL / 2, left), (GD_ZONE_X1 - GD_CELL / 2, right)):
+        fig.add_annotation(x=x, y=322, text=t, showarrow=False, font=dict(size=13, color="#cbd5e1"))
+
+
+def _gd_hover(t):
+    return [
+        f"{r['日付']} vs {_esc(r[GD_OPP])}<br>{_esc(_nfkc(r['投手名']))}（{r['_phand']}）<br>"
+        f"{r['_ptype'] or '球種なし'} {r['_speed'] or '-'}km/h<br>"
+        f"カウント {r['_b']}-{r['_s']}（B-S）{r['_o']}アウト<br>"
+        f"{r['_kind']}{' ／ ' + _esc(_nfkc(r['打席結果'])) if r['_pa'] else ''}"
+        for r in t.to_dict("records")
+    ]
+
+
+def _gd_pitch_fig(t, hand):
+    fig = go.Figure()
+    _gd_zone_frame(fig, hand)
+    small = 0.7 if len(t) > 400 else 1.0
+    for kind, color, symbol, size in GD_PITCH_STYLES:
+        g = t[t["_kind"] == kind]
+        fig.add_trace(go.Scatter(
+            x=g["_px"], y=g["_py"], mode="markers", name=f"{kind} {len(g)}",
+            marker=dict(color=color, symbol=symbol, size=size * small,
+                        line=dict(color=color if "open" in symbol else GD_CHART_BG, width=1.2)),
+            text=_gd_hover(g), hoverinfo="text",
+        ))
+    return _gd_chart_layout(fig, [-12, 313], [-15, 335])
+
+
+def _gd_avg_color(v):
+    """打率の色: .250を白として、高いほど赤・低いほど青"""
+    rgb = (
+        _lerp_rgb((255, 255, 255), (220, 38, 38), (v - 0.25) / 0.2)
+        if v >= 0.25
+        else _lerp_rgb((255, 255, 255), (29, 78, 216), (0.25 - v) / 0.25)
+    )
+    dark = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2] < 145
+    return f"rgb{rgb}", "#fff" if dark else "#111827"
+
+
+def _gd_course_avg_fig(t, hand):
+    """5×5のコース別打率（太枠の中がストライクゾーン）"""
+    ab = t[~t["_pa"].isin(GD_NOT_AB) & (t["_row"] >= 0)]
+    fig = go.Figure()
+    xs, ys, tips = [], [], []
+    for r in range(5):
+        for c in range(5):
+            g = ab[(ab["_row"] == r) & (ab["_col"] == c)]
+            pos = 4 - c if hand == "左" else c
+            x0 = GD_ZONE_X0 + (pos - 1) * GD_CELL
+            y0 = GD_ZONE_Y0 + (3 - r) * GD_CELL
+            n, h = len(g), int(g["_pa"].isin(GD_HITS).sum())
+            bg, fg = _gd_avg_color(h / n) if n else ("rgba(255,255,255,.05)", "#64748b")
+            fig.add_shape(type="rect", x0=x0 + 1.5, x1=x0 + GD_CELL - 1.5, y0=y0 + 1.5,
+                          y1=y0 + GD_CELL - 1.5, fillcolor=bg, line_width=0, layer="below")
+            txt = f"<b>{fmt_game_stat('打率', h / n)}</b><br>{n}-{h}" if n else "–"
+            fig.add_annotation(x=x0 + GD_CELL / 2, y=y0 + GD_CELL / 2, text=txt,
+                               showarrow=False, font=dict(size=13, color=fg))
+            if n:
+                xs.append(x0 + GD_CELL / 2)
+                ys.append(y0 + GD_CELL / 2)
+                tips.append(
+                    f"{n}打数{h}安打<br>" + "・".join(_esc(_nfkc(v)) for v in g["打席結果"][:12])
+                    + ("…" if n > 12 else "")
+                )
+    _gd_zone_frame(fig, hand)
+    fig.add_trace(go.Scatter(x=xs, y=ys, text=tips, hoverinfo="text", mode="markers",
+                             marker=dict(size=38, color="rgba(0,0,0,0)")))
+    return _gd_chart_layout(fig, [-12, 313], [-15, 335], legend=False)
+
+
+def _gd_spray_fig(t):
+    """打球方向。座標は本塁が原点、横軸が一塁線、縦軸が三塁線なので45度回して描く"""
+    fig = go.Figure()
+
+    def arc(radius, a0, a1, n=40):
+        ang = np.radians(np.linspace(a0, a1, n))
+        return radius * np.sin(ang), radius * np.cos(ang)
+
+    def area(x, y, color):
+        fig.add_trace(go.Scatter(x=x, y=y, fill="toself", fillcolor=color, mode="lines",
+                                 line=dict(color="rgba(226,232,240,.45)", width=1.2),
+                                 hoverinfo="skip", showlegend=False))
+
+    def fence(deg):
+        return 290 + 35 * np.cos(np.radians(2 * deg))
+
+    deg = np.linspace(-45, 45, 60)
+    rad = np.radians(deg)
+    fx, fy = fence(deg) * np.sin(rad), fence(deg) * np.cos(rad)
+    area([0, *fx, 0], [0, *fy, 0], "#17352b")
+    ix, iy = arc(140, -45, 45)
+    area([0, *ix, 0], [0, *iy, 0], "#3b2f2a")
+    b = 95 / np.sqrt(2)
+    area([0, b, 0, -b, 0], [0, b, 2 * b, b, 0], "#17352b")
+    for a in (-27, -9, 9, 27):
+        r = np.radians(a)
+        fig.add_shape(type="line", x0=140 * np.sin(r), y0=140 * np.cos(r),
+                      x1=fence(a) * np.sin(r), y1=fence(a) * np.cos(r),
+                      line=dict(color="rgba(226,232,240,.22)", width=1, dash="dot"))
+    total = int(t["_dir"].isin(["L", "CL", "C", "CR", "R"]).sum())
+    for a, key, name in ((-36, "L", "左"), (-18, "CL", "左中"), (0, "C", "中"),
+                         (18, "CR", "右中"), (36, "R", "右")):
+        n = int((t["_dir"] == key).sum())
+        r = np.radians(a)
+        pct = f"{n / total * 100:.0f}%" if total else "-"
+        fig.add_annotation(x=(fence(a) + 34) * np.sin(r), y=(fence(a) + 34) * np.cos(r),
+                           text=f"{name}<br><b>{pct}</b>", showarrow=False,
+                           font=dict(size=13, color="#e2e8f0"))
+    hit = t["_pa"].isin(GD_HITS)
+    shape = {"ゴロ": "circle", "フライ": "triangle-up", "ライナー": "diamond"}
+    for name, g, color in (("安打", t[hit], "#d95926"), ("安打以外", t[~hit], "#3987e5")):
+        fig.add_trace(go.Scatter(
+            x=(g["_hx"] - g["_hy"]) / np.sqrt(2), y=(g["_hx"] + g["_hy"]) / np.sqrt(2),
+            mode="markers", name=f"{name} {len(g)}",
+            marker=dict(color=color, size=8 if len(t) > 250 else 11,
+                        symbol=[shape.get(_nfkc(v), "circle") for v in g["打球性質"]],
+                        line=dict(color="#e2e8f0", width=1)),
+            text=[f"{h}<br>{_esc(_nfkc(k))}" for h, k in zip(_gd_hover(g), g["打球性質"])],
+            hoverinfo="text",
+        ))
+    for name, symbol in shape.items():
+        fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name=name,
+                                 marker=dict(color="#94a3b8", symbol=symbol, size=10)))
+    return _gd_chart_layout(fig, [-262, 262], [-25, 390])
+
+
+def _render_game_charts(p, player):
+    """試合成績の図（p は表示中の条件に合う、この選手への投球）"""
+    hands = p["_bhand"][p["_bhand"].isin(["左", "右"])]
+    hand = hands.mode().iloc[0] if not hands.empty else PLAYER_HANDS.get(player, "右")
+    pitches = p[p["_is_pitch"] & p["_px"].notna() & p["_py"].notna()]
+    balls = p[
+        ~p["_pa"].isin(["", "K", "BB", "IBB", "HBP", "CI"]) & p["_hx"].notna() & p["_hy"].notna()
+    ]
+    ab = p[~p["_pa"].isin(GD_NOT_AB)]
+    specs = [
+        ("投球プロット", f"捕手目線・{hand}打 ／ n={len(pitches)}",
+         _gd_pitch_fig(pitches, hand), "gs_fig_pitch"),
+        ("コース別打率", f"捕手目線・太枠がストライクゾーン（打数-安打） ／ n={len(ab)}",
+         _gd_course_avg_fig(p, hand), "gs_fig_course"),
+        ("打球方向", f"打席が終わった打球のみ ／ n={len(balls)}", _gd_spray_fig(balls), "gs_fig_spray"),
+    ]
+    for ui, (title, note, fig, key) in zip(st.columns(3), specs):
+        with ui:
+            st.markdown(
+                f"<div class='gs-group' style='margin-bottom:0'>{title}</div>"
+                f"<div style='font-size:.78rem;opacity:.75;margin-bottom:6px'>{note}</div>",
+                unsafe_allow_html=True,
+            )
+            st.plotly_chart(fig, use_container_width=True, key=key, theme=None,
+                            config={"displayModeBar": False})
+
+
 GS_FILTER_KEYS = ["gs_s", "gs_b", "gs_o", "gs_r", "gs_h", "gs_t", "gs_c", "gs_v", "gs_i"]
 
 
@@ -2467,6 +2672,12 @@ def render_game_stats_tab(tables, player):
         f"**{player}** ／ {game_type} ／ {names.get(game_id, 'すべての試合')} ／ "
         f"{'詳細条件あり' if filtered else '全状況'} ／ 打席 n={stats['打席']}・投球 n={stats['_投球数']}"
     )
+    shown = cur["pitch"][cur["pitch"]["player"] == player]
+    shown = cond(shown) if filtered and not shown.empty else shown
+    if shown.empty:
+        st.info("条件に合う投球がないため、図は表示できません。")
+    else:
+        _render_game_charts(shown, player)
     html = ""
     for title, keys in GD_STAT_GROUPS:
         html += f"<div class='gs-group'>{title}</div><div class='gs-grid'>" + "".join(
