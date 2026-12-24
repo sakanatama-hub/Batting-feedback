@@ -1,6 +1,7 @@
 import base64
 import datetime
 import html as _html
+import io
 import random
 import re
 import unicodedata
@@ -1755,6 +1756,890 @@ def render_home_tab(db_df, model, is_admin=False, login_player=None):
 
 
 # =========================================================
+# 📒 試合成績（1球ごとの試合詳細データ）
+# =========================================================
+TEAM_KEYWORD = "トヨタ"  # 「打者チーム」「投手チーム」にこの文字があれば自チーム
+YEARS = ["2026", "2027"]
+SWING_FROM_DETAIL_YEAR = 2027  # この年から試合スイングデータも試合詳細データから作る
+GAME_TYPES = ["OP戦", "公式戦"]
+ALL_GAMES = "全体"
+# xwOBAの計算と同じ重み（四球・死球は一般的な係数）
+WOBA_W = {"BB": 0.69, "HBP": 0.72, "1B": 0.88, "2B": 1.25, "3B": 1.58, "HR": 2.05}
+GD_ID, GD_TYPE, GD_OPP = "試合ID", "試合種別", "対戦相手"
+GD_REQUIRED = [
+    "日付", "イニング", "表/裏", "投手名", "投手投げ手左右", "投手チーム", "打者名",
+    "打者チーム", "走者得点圏", "走者状況", "アウトカウント", "ボールカウント",
+    "ストライクカウント", "球種", "球速", "投球コース", "ストライクゾーン", "投球結果",
+    "盗塁有無", "打席結果", "打点数", "投球後アウトカウント", "タイムスタンプ", "捕手名",
+    "第一捕球者", "捕球順", "作戦", "牽制先", "打球性質", "一塁走者名", "二塁走者名",
+    "三塁走者名", "一塁手名", "二塁手名", "三塁手名", "遊撃手名", "左翼手名",
+    "中堅手名", "右翼手名",
+]
+GD_FIELDERS = {
+    1: "投手名", 2: "捕手名", 3: "一塁手名", 4: "二塁手名", 5: "三塁手名",
+    6: "遊撃手名", 7: "左翼手名", 8: "中堅手名", 9: "右翼手名",
+}
+GD_POS_CHAR = {c: i + 1 for i, c in enumerate("投捕一二三遊左中右")}
+# 失策は「遊失」のようにポジションの後ろに「失」（盗塁失敗は失策に含めない）
+GD_ERROR_RE = re.compile(r"([投捕一二三遊左中右])犠?失")
+# 投球コース番号 → (行: 0=上のボール球〜4=下のボール球, 列: 0=右打者の内側のボール球〜4=外側のボール球)
+GD_COURSE_RC = {
+    1: (1, 1), 2: (2, 1), 3: (3, 1), 4: (1, 2), 5: (2, 2), 6: (3, 2),
+    7: (1, 3), 8: (2, 3), 9: (3, 3),
+    10: (0, 0), 11: (1, 0), 12: (2, 0), 13: (3, 0), 14: (4, 0),
+    15: (0, 1), 16: (4, 1), 17: (0, 2), 18: (4, 2), 19: (0, 3), 20: (4, 3),
+    21: (0, 4), 22: (1, 4), 23: (2, 4), 24: (3, 4), 25: (4, 4),
+}
+GD_COURSE_OPTIONS = [
+    "内角高め", "真ん中高め", "外角高め", "内角真ん中", "ど真ん中", "外角真ん中",
+    "内角低め", "真ん中低め", "外角低め",
+    "ボール球：高め", "ボール球：低め", "ボール球：内角", "ボール球：外角",
+]
+GD_RUNNERS = {
+    "走者なし": "000", "一塁": "100", "二塁": "020", "三塁": "003",
+    "一・二塁": "120", "一・三塁": "103", "二・三塁": "023", "満塁": "123",
+}
+GD_SPEED_BANDS = [
+    ("〜119km/h", 1, 120), ("120〜129km/h", 120, 130), ("130〜134km/h", 130, 135),
+    ("135〜139km/h", 135, 140), ("140〜144km/h", 140, 145),
+    ("145〜149km/h", 145, 150), ("150km/h〜", 150, 999),
+]
+GD_SWING_COLS = [
+    "バットスピード (km/h)", "体の回転によるバットの加速の大きさ（初動） (G)",
+    "オンプレーンの効率 (%)", "アッパースイング度 (°)", "体とバットの角度（構え） (°)",
+    "体とバットの角度（インパクト） (°)", "バット角度 (°)", "パワー (kW)",
+    "スイング時間 (秒)", "手の最大スピード (km/h)",
+]
+# 個人分析に出す成績
+GD_MAIN_STATS = [
+    "打数", "安打", "打率", "長打率", "出塁率", "OPS", "得点圏打率", "K%", "BB%",
+    "盗塁", "守備率",
+]
+# 試合分析に出す成績
+GD_STAT_GROUPS = [
+    ("打撃成績", ["出場試合数", "打席", "打数", "打点", "安打", "二塁打", "三塁打", "本塁打",
+              "盗塁", "犠打", "犠飛", "四球", "死球", "三振"]),
+    ("打撃指標", ["K%", "BB%", "BB/K", "打率", "得点圏打率", "長打率", "出塁率", "OPS", "wOBA"]),
+    ("スイング・選球", ["見逃し%", "空振り%", "ファール%", "スイング%", "SZ-スイング%",
+                 "BZ-スイング%", "コンタクト%", "SZ-コンタクト%", "BZ-コンタクト%"]),
+    ("走塁", ["盗塁企画数", "盗塁成功数", "盗塁成功率"]),
+    ("守備", ["守備機会", "失策数", "守備率"]),
+]
+GD_RATE3 = {"打率", "得点圏打率", "長打率", "出塁率", "OPS", "wOBA", "守備率"}
+
+
+def _nfkc(x):
+    if x is None or (not isinstance(x, str) and pd.isna(x)):
+        return ""
+    s = unicodedata.normalize("NFKC", str(x)).strip()
+    return "" if s.lower() in ("nan", "nat", "none") else s
+
+
+def _gd_name_key(x):
+    return re.sub(r"\s+", "", _nfkc(x))
+
+
+GD_PLAYER_BY_KEY = {_gd_name_key(p): p for p in PLAYERS}
+GD_PLAYER_BY_NAME = {re.sub(r"^#\d+", "", k): p for k, p in GD_PLAYER_BY_KEY.items()}
+
+
+def _gd_player(x):
+    """試合データの選手名をサイトの選手名にそろえる（空白の全角/半角の違いを吸収）"""
+    key = _gd_name_key(x)
+    if not key:
+        return ""
+    if key in GD_PLAYER_BY_KEY:
+        return GD_PLAYER_BY_KEY[key]
+    name = re.sub(r"^#\d+", "", key)
+    return GD_PLAYER_BY_NAME.get(name, re.sub(r"\s+", " ", _nfkc(x)))
+
+
+def _gd_num(series):
+    s = series.map(_nfkc)
+    pct = s.str.endswith("%")
+    v = pd.to_numeric(
+        s.str.replace("%", "", regex=False).str.replace(",", "", regex=False),
+        errors="coerce",
+    )
+    return v.where(~pct, v / 100.0)
+
+
+def _gd_datetime(series):
+    s = series.map(_nfkc).str.replace(r"[年月]", "/", regex=True).str.replace("日", "")
+    return pd.to_datetime(s, errors="coerce", format="mixed")
+
+
+def _gd_classify(result):
+    """打席結果の文字（右安・左２・空三振・中犠飛など）を種類に分ける"""
+    s = _nfkc(result)
+    if not s or "盗塁" in s:  # 盗塁の成否は打席の結果ではない
+        return ""
+    if "敬遠" in s or "故意" in s:
+        return "IBB"
+    if "四球" in s:
+        return "BB"
+    if "死球" in s:
+        return "HBP"
+    if "妨" in s:
+        return "CI"
+    if "振" in s:
+        return "K"
+    if "犠" in s:
+        return "SF" if "飛" in s else "SH"
+    if "本" in s:
+        return "HR"
+    if re.search(r"(三塁打|3|[左中右間線]三)$", s):
+        return "3B"
+    if re.search(r"(二塁打|2|[左中右間線]二)$", s):
+        return "2B"
+    if "安" in s or s.endswith("H"):
+        return "1B"
+    if GD_ERROR_RE.search(s):
+        return "ROE"
+    if re.search(r"野選|ゴ|飛|直|併|邪|封|フライ|ライナ", s):
+        return "OUT"
+    return "?"
+
+
+def _gd_pitch_kind(result, batted, pa):
+    s = _nfkc(result)
+    if "空振" in s:
+        return "空振り"
+    if "ファ" in s:
+        return "ファウル"
+    if "見" in s:
+        return "見逃し"
+    if pa in ("1B", "2B", "3B", "HR", "SF", "SH", "ROE", "OUT") or (not s and batted):
+        return "打球"
+    return "ボール"
+
+
+def read_game_file(file):
+    """試合データ（Excel / CSV）を読み込み、全部の値を文字に統一した表を返す"""
+    raw = file.getvalue()
+    tables = []
+    if file.name.lower().endswith((".xlsx", ".xlsm")):
+        book = pd.read_excel(io.BytesIO(raw), sheet_name=None, header=None, dtype=object)
+        tables = list(book.values())
+    else:
+        for enc in ("utf-8-sig", "cp932", "utf-16"):
+            try:
+                text = raw.decode(enc)
+            except UnicodeError:
+                continue
+            sep = "\t" if text.split("\n", 1)[0].count("\t") > 5 else ","
+            tables = [
+                pd.read_csv(io.StringIO(text), header=None, dtype=object, sep=sep)
+            ]
+            break
+        else:
+            raise ValueError("CSVの文字コードを読み取れませんでした。")
+    for t in tables:
+        for i in range(min(30, len(t))):
+            head = [_nfkc(v) for v in t.iloc[i]]
+            if "打者名" in head and "打席結果" in head:
+                break
+        else:
+            continue
+        original = [str(v).strip() if pd.notna(v) else "" for v in t.iloc[i]]
+        lookup = {_nfkc(c): c for c in GD_REQUIRED + GD_SWING_COLS}
+        cols = [lookup.get(_nfkc(c), c) for c in original]
+        body = t.iloc[i + 1 :].copy()
+        body.columns = cols
+        body = body.loc[:, [bool(c) for c in cols]]
+        body = body.loc[:, ~body.columns.duplicated()]
+        missing = [c for c in GD_REQUIRED if c not in body.columns]
+        if missing:
+            raise ValueError("必要な列がありません: " + "、".join(missing))
+        body = body[body["打者名"].map(_nfkc) != ""].reset_index(drop=True)
+        if body.empty:
+            raise ValueError("データの行がありません。")
+        day = _gd_datetime(body["日付"])
+        if day.isna().any():
+            raise ValueError("「日付」を読み取れない行があります。")
+        ts = _gd_datetime(body["タイムスタンプ"])
+
+        def to_text(v):
+            if v is None or pd.isna(v):
+                return ""
+            if isinstance(v, float) and v.is_integer():
+                return str(int(v))
+            return str(v).strip()
+
+        body = body.map(to_text)
+        body["日付"] = day.dt.strftime("%Y-%m-%d")
+        body["タイムスタンプ"] = ts.dt.strftime("%Y-%m-%d %H:%M:%S").fillna("")
+        return body
+    raise ValueError("見出しの行（「打者名」「打席結果」など）が見つかりませんでした。")
+
+
+def game_file_summary(df):
+    """1ファイル＝1試合として、日付・対戦相手を取り出す"""
+    if df["日付"].nunique() != 1:
+        raise ValueError("1つのファイルに複数の日付が入っています。1試合ずつのファイルにしてください。")
+    teams = {_nfkc(t) for t in pd.concat([df["打者チーム"], df["投手チーム"]])} - {""}
+    own = {t for t in teams if TEAM_KEYWORD in t}
+    others = sorted(teams - own)
+    if not own:
+        raise ValueError(f"「{TEAM_KEYWORD}」のデータが入っていません。")
+    if len(others) != 1:
+        raise ValueError("対戦相手が1チームに決まりません: " + "、".join(others))
+    return df["日付"].iloc[0], others[0]
+
+
+def game_detail_path(year):
+    return f"game_detail_{year}.csv"
+
+
+def fetch_game_detail(year):
+    """GitHubの最新の試合詳細データ。未登録なら空、通信エラーなら例外（空と区別する）"""
+    url = (
+        f"https://api.github.com/repos/{GITHUB_USER}/{GITHUB_REPO}"
+        f"/contents/{game_detail_path(year)}"
+    )
+    res = requests.get(
+        url,
+        headers={
+            "Authorization": f"token {GITHUB_TOKEN}",
+            "Accept": "application/vnd.github.raw+json",
+        },
+        timeout=30,
+    )
+    if res.status_code == 404:
+        return pd.DataFrame()
+    if res.status_code != 200:
+        raise RuntimeError(f"GitHubの読み込みエラー {res.status_code}")
+    text = res.content.decode("utf-8-sig")
+    if not text.strip():
+        return pd.DataFrame()
+    return pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False)
+
+
+def _gd_runner_moves(row, nxt):
+    """盗塁の行について (走者, 成功したか) を返す。次の1球の走者と見比べて判定する"""
+    plan = _nfkc(row["作戦"])
+    ok_mark = "成功" in plan
+    ng_mark = bool(re.search(r"盗塁(失敗|死|刺|アウト)", plan))
+    if row["_kind"] == "打球" and not (ok_mark or ng_mark):
+        return []
+    before = {b: _gd_player(row[c]) for b, c in
+              ((1, "一塁走者名"), (2, "二塁走者名"), (3, "三塁走者名"))}
+    before = {b: n for b, n in before.items() if n}
+    if not before:
+        return []
+    good, bad = [], []
+    if nxt is not None:
+        after = {_gd_player(nxt[c]): b for b, c in
+                 ((1, "一塁走者名"), (2, "二塁走者名"), (3, "三塁走者名")) if _nfkc(nxt[c])}
+        for b, name in before.items():
+            if name in after:
+                if after[name] > b:
+                    good.append(name)
+            elif row["_outs_made"] > 0:
+                bad.append(name)
+            elif row["_runs"] > 0:
+                good.append(name)
+    if ok_mark and not ng_mark:
+        bad = []
+    if ng_mark and not ok_mark:
+        good = []
+    if not good and not bad and (ok_mark or ng_mark):
+        # 回の最後の球などで次の球と比べられないとき
+        lead = 1 if set(before) == {1, 3} else max(before)
+        (good if ok_mark else bad).append(before[lead])
+    return [(n, True) for n in good] + [(n, False) for n in bad]
+
+
+def _gd_fielding(row):
+    """1球の守備記録を {守備位置: [刺殺, 補殺, 失策]} で返す"""
+    rec = {}
+
+    def add(pos, i):
+        if pos in GD_FIELDERS:
+            rec.setdefault(pos, [0, 0, 0])[i] += 1
+
+    result, pa = _nfkc(row["打席結果"]), row["_pa"]
+    chain = []
+    for tok in re.split(r"[-‐→>]", _nfkc(row["捕球順"]).upper().replace(".0", "")):
+        m = re.search(r"\d", tok)
+        if m:
+            chain.append((int(m.group()), re.sub(r"[^A-Z]", "", tok)))
+    first = pd.to_numeric(_nfkc(row["第一捕球者"]), errors="coerce")
+    first = int(first) if pd.notna(first) else 0
+    # 失策
+    err = [p for p, s in chain if "E" in s]
+    if pa == "CI" and "打" in result:
+        err = err or [2]
+    elif not err and GD_ERROR_RE.search(result):
+        err = [GD_POS_CHAR[GD_ERROR_RE.search(result).group(1)]]
+    for p in err:
+        add(p, 2)
+    # 刺殺・補殺
+    outs = int(row["_outs_made"])
+    if outs <= 0:
+        return rec
+    puts = [i for i, (_, s) in enumerate(chain) if s and "E" not in s][:outs]
+    rest = outs - len(puts)
+    if rest > 0 and pa == "K":
+        add(2, 0)
+    elif rest > 0 and not chain:
+        if row["_kind"] == "打球":
+            add(first, 0)
+    elif rest > 0 and pa not in ("1B", "2B", "3B", "HR"):
+        fly = pa == "SF" or re.search(r"飛|直|邪|フライ|ライナ", result)
+        puts.append(0 if fly else len(chain) - 1)
+    for i in puts:
+        add(chain[i][0], 0)
+    if puts:
+        for p in {p for p, s in chain[: max(puts)] if "E" not in s}:
+            add(p, 1)
+    return rec
+
+
+def build_game_tables(raw):
+    """試合詳細データから、打者の全投球・盗塁・守備・出場の表を作る"""
+    empty = dict(pitch=pd.DataFrame(), steal=pd.DataFrame(), field=pd.DataFrame(),
+                 appear=pd.DataFrame(), games=pd.DataFrame())
+    if raw is None or raw.empty:
+        return empty
+    d = raw.reset_index(drop=True).copy()
+    for new, col in {
+        "_s": "ストライクカウント", "_b": "ボールカウント", "_o": "アウトカウント",
+        "_o2": "投球後アウトカウント", "_inn": "イニング", "_speed": "球速",
+        "_course": "投球コース", "_sz": "ストライクゾーン", "_risp": "走者得点圏",
+        "_rbi": "打点数", "_sbflag": "盗塁有無", "_pick": "牽制先",
+    }.items():
+        d[new] = _gd_num(d[col]).fillna(0).astype(int)
+    d["_runs"] = _gd_num(d["得点数"]).fillna(0) if "得点数" in d.columns else 0
+    d["_outs_made"] = (d["_o2"] - d["_o"]).clip(lower=0)
+    d["_runner"] = _gd_num(d["走者状況"]).fillna(0).astype(int).astype(str).str.zfill(3)
+    d["_pa"] = d["打席結果"].map(_gd_classify)
+    batted = d["打球性質"].map(_nfkc) != ""
+    d["_kind"] = [
+        _gd_pitch_kind(r, b, p) for r, b, p in zip(d["投球結果"], batted, d["_pa"])
+    ]
+    d["_ptype"] = d["球種"].map(_nfkc)
+    d["_is_pitch"] = (
+        (d["投球結果"].map(_nfkc) != "") | batted | (d["_ptype"] != "")
+    ) & (d["_pick"] == 0)
+    d["_phand"] = d["投手投げ手左右"].map(_nfkc)
+    d["_bhand"] = (
+        d["打者打席左右"].map(_nfkc) if "打者打席左右" in d.columns else ""
+    )
+    own_bat = d["打者チーム"].map(_nfkc).str.contains(TEAM_KEYWORD, regex=False)
+    own_def = d["投手チーム"].map(_nfkc).str.contains(TEAM_KEYWORD, regex=False)
+    d["player"] = np.where(own_bat, d["打者名"].map(_gd_player), "")
+    rc = d["_course"].map(GD_COURSE_RC)
+    d["_row"] = [v[0] if isinstance(v, tuple) else -1 for v in rc]
+    col = np.array([v[1] if isinstance(v, tuple) else -1 for v in rc])
+    # 列を「0=内角のボール球 〜 4=外角のボール球」にそろえる（左打者は左右反対）
+    d["_col"] = np.where((d["_bhand"] == "左") & (col >= 0), 4 - col, col)
+
+    half = [d[GD_ID], d["_inn"], d["表/裏"]]
+    has_next = d.groupby(half, sort=False).cumcount(ascending=False) > 0
+    steals, fields, appear = [], [], set()
+    rows = d.to_dict("records")
+    for i, row in enumerate(rows):
+        base = {GD_ID: row[GD_ID], GD_TYPE: row[GD_TYPE]}
+        if own_bat[i]:
+            for c in ("打者名", "一塁走者名", "二塁走者名", "三塁走者名"):
+                appear.add((row[GD_ID], row[GD_TYPE], _gd_player(row[c])))
+            if row["_sbflag"] == 1 or "盗塁" in _nfkc(row["作戦"]):
+                nxt = rows[i + 1] if has_next[i] else None
+                for name, ok in _gd_runner_moves(row, nxt):
+                    steals.append({**row, "player": name, "_ok": ok})
+        if own_def[i]:
+            for c in GD_FIELDERS.values():
+                appear.add((row[GD_ID], row[GD_TYPE], _gd_player(row[c])))
+            for pos, (po, a, e) in _gd_fielding(row).items():
+                fields.append({**base, "player": _gd_player(row[GD_FIELDERS[pos]]),
+                               "po": po, "a": a, "e": e})
+    games = (
+        d.groupby(GD_ID, sort=False)
+        .agg(日付=("日付", "first"), 対戦相手=(GD_OPP, "first"),
+             試合種別=(GD_TYPE, "first"), 投球数=("_is_pitch", "sum"))
+        .reset_index()
+        .sort_values(GD_ID)
+    )
+    return dict(
+        pitch=d[own_bat].copy(),
+        steal=pd.DataFrame(steals, columns=list(d.columns) + ["_ok"]),
+        field=pd.DataFrame(fields, columns=[GD_ID, GD_TYPE, "player", "po", "a", "e"]),
+        appear=pd.DataFrame(
+            sorted(a for a in appear if a[2]), columns=[GD_ID, GD_TYPE, "player"]
+        ),
+        games=games,
+    )
+
+
+@st.cache_resource(ttl=600, show_spinner="試合データを読み込み中...")
+def load_game_tables(year):
+    raw = fetch_game_detail(year)
+    return build_game_tables(raw), swing_df_from_detail(raw)
+
+
+def swing_df_from_detail(raw):
+    """試合詳細データの中のスイングデータを、game_data.csv と同じ形の表にする"""
+    if raw is None or raw.empty or "バットスピード (km/h)" not in raw.columns:
+        return pd.DataFrame()
+    own = raw["打者チーム"].map(_nfkc).str.contains(TEAM_KEYWORD, regex=False)
+    d = raw[own & _gd_num(raw["バットスピード (km/h)"]).notna()].reset_index(drop=True)
+    if d.empty:
+        return pd.DataFrame()
+    xs, ys = [-38.4, -19.2, 0.0, 19.2, 38.4], [120.8, 99.1, 77.5, 55.8, 34.0]
+    x, y = [], []
+    for c, hand in zip(_gd_num(d["投球コース"]), d.get("打者打席左右", [""] * len(d))):
+        r, k = GD_COURSE_RC.get(c, (None, None))
+        if r is not None and _nfkc(hand) == "左":
+            k = 4 - k
+        x.append(np.nan if r is None else xs[k])
+        y.append(np.nan if r is None else ys[r])
+    # 1列目=対戦相手、3列目=ストライク（game_data.csv と同じ並び）
+    out = pd.DataFrame({
+        "time_col": d[GD_OPP], "打席": d.get("打席", ""),
+        "ストライク": d["ストライクカウント"], "球種": d["球種"],
+        "投球速度": _gd_num(d["球速"]).where(lambda v: v > 0),
+        "投球結果": d["投球結果"], "打席結果": d["打席結果"],
+    })
+    for c in GD_SWING_COLS:
+        if c in d.columns:
+            out[c] = _gd_num(d[c])
+    for new, old in {"打球速度": "打球スピード (km/h)", "打球角度": "打球角度 (°)",
+                     "飛距離": "推定飛距離 (m)"}.items():
+        if old in d.columns and _gd_num(d[old]).notna().any():
+            out[new] = _gd_num(d[old])
+    out["試合区別"] = d[GD_TYPE]
+    out["StrikeZoneX"], out["StrikeZoneY"] = x, y
+    ts = d["タイムスタンプ"]
+    out["DateTime"] = ts.where(ts.str[:10] == d["日付"], d["日付"] + " " + ts.str[11:])
+    out["Player Name"] = d["打者名"].map(_gd_player)
+    return out
+
+
+def filter_game_tables(tables, game_type=ALL_GAMES, game_id=None):
+    out = {}
+    for k, t in tables.items():
+        if not t.empty:
+            if game_type != ALL_GAMES:
+                t = t[t[GD_TYPE] == game_type]
+            if game_id:
+                t = t[t[GD_ID] == game_id]
+        out[k] = t
+    return out
+
+
+def calc_game_stats(tables, player, cond=None):
+    """選手の試合成績。cond は投球の表を受け取り、条件に合う行だけを返す関数"""
+    def pick(name):
+        t = tables[name]
+        return t if t.empty else t[t["player"] == player]
+
+    p, sb, f = pick("pitch"), pick("steal"), pick("field")
+    if cond is not None:
+        p, sb = (cond(t) if not t.empty else t for t in (p, sb))
+    pa = p["_pa"] if not p.empty else pd.Series(dtype=str)
+    n = pa[pa != ""].value_counts()
+
+    def c(*keys):
+        return int(sum(n.get(k, 0) for k in keys))
+
+    def div(a, b):
+        return a / b if b else None
+
+    PA = int(n.sum())
+    BB, HBP, SF, SH = c("BB", "IBB"), c("HBP"), c("SF"), c("SH")
+    AB = PA - BB - HBP - SF - SH - c("CI")
+    H1, H2, H3, HR = c("1B"), c("2B"), c("3B"), c("HR")
+    H, K = H1 + H2 + H3 + HR, c("K")
+    risp = p[p["_risp"] == 1]["_pa"] if not p.empty else pa
+    r_ab = int((~risp.isin(["", "BB", "IBB", "HBP", "SF", "SH", "CI"])).sum())
+    r_h = int(risp.isin(["1B", "2B", "3B", "HR"]).sum())
+    obp = div(H + BB + HBP, AB + BB + HBP + SF)
+    slg = div(H1 + 2 * H2 + 3 * H3 + 4 * HR, AB)
+    ops = obp + slg if obp is not None and slg is not None else None
+    ubb = c("BB")
+    woba = div(
+        WOBA_W["BB"] * ubb + WOBA_W["HBP"] * HBP + WOBA_W["1B"] * H1
+        + WOBA_W["2B"] * H2 + WOBA_W["3B"] * H3 + WOBA_W["HR"] * HR,
+        AB + ubb + SF + HBP,
+    )
+    t = p[p["_is_pitch"]] if not p.empty else p
+    kind = t["_kind"] if not t.empty else pd.Series(dtype=str)
+    zone = t["_sz"] == 1 if not t.empty else pd.Series(dtype=bool)
+    swing = kind.isin(["空振り", "ファウル", "打球"])
+    contact = kind.isin(["ファウル", "打球"])
+    ok = int(sb["_ok"].astype(bool).sum()) if not sb.empty else 0
+    po, a, e = (int(f[x].sum()) if not f.empty else 0 for x in ("po", "a", "e"))
+    return {
+        "出場試合数": int(pick("appear")[GD_ID].nunique()) if not tables["appear"].empty else 0,
+        "打席": PA, "打数": AB, "打点": int(p["_rbi"].sum()) if not p.empty else 0,
+        "安打": H, "二塁打": H2, "三塁打": H3, "本塁打": HR, "盗塁": ok,
+        "犠打": SH, "犠飛": SF, "四球": BB, "死球": HBP, "三振": K,
+        "K%": div(K, PA), "BB%": div(BB, PA), "BB/K": div(BB, K),
+        "打率": div(H, AB), "得点圏打率": div(r_h, r_ab), "長打率": slg,
+        "出塁率": obp, "OPS": ops, "wOBA": woba,
+        "見逃し%": div(int((kind == "見逃し").sum()), len(t)),
+        "空振り%": div(int((kind == "空振り").sum()), len(t)),
+        "ファール%": div(int((kind == "ファウル").sum()), len(t)),
+        "スイング%": div(int(swing.sum()), len(t)),
+        "SZ-スイング%": div(int((swing & zone).sum()), int(zone.sum())),
+        "BZ-スイング%": div(int((swing & ~zone).sum()), int((~zone).sum())),
+        "コンタクト%": div(int(contact.sum()), int(swing.sum())),
+        "SZ-コンタクト%": div(int((contact & zone).sum()), int((swing & zone).sum())),
+        "BZ-コンタクト%": div(int((contact & ~zone).sum()), int((swing & ~zone).sum())),
+        "盗塁企画数": len(sb), "盗塁成功数": ok, "盗塁成功率": div(ok, len(sb)),
+        "守備機会": po + a + e, "失策数": e, "守備率": div(po + a, po + a + e),
+        "_投球数": len(t),
+    }
+
+
+def fmt_game_stat(name, v):
+    if v is None:
+        return "-"
+    if name in GD_RATE3:
+        txt = f"{v:.3f}"
+        return txt[1:] if txt.startswith("0.") else txt
+    if name.endswith(("%", "率")):
+        return f"{v * 100:.1f}%"
+    return f"{v:.2f}" if name == "BB/K" else str(v)
+
+
+GD_CSS = """
+<style>
+.gs-card{position:relative;height:580px;box-sizing:border-box;border-radius:14px;overflow:hidden;
+  background:#0b1120;border:1px solid rgba(255,255,255,.16);box-shadow:0 4px 14px rgba(0,0,0,.3);
+  color:#fff;display:flex;flex-direction:column;justify-content:flex-end}
+.gs-card.elite{border:3px solid #ef4444;box-shadow:0 0 24px rgba(239,68,68,.65)}
+.gs-photo{position:absolute;top:0;left:0;right:0;height:500px;background-size:cover;
+  background-position:50% 0;background-repeat:no-repeat;
+  -webkit-mask-image:linear-gradient(180deg,#000 70%,transparent);mask-image:linear-gradient(180deg,#000 70%,transparent)}
+.gs-shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(11,17,32,0) 0%,
+  rgba(11,17,32,.05) 30%,rgba(11,17,32,.62) 46%,rgba(11,17,32,.74) 100%)}
+.gs-body{position:relative;padding:0 12px 10px}
+.gs-name{font-size:1.1rem;font-weight:900;text-shadow:0 2px 6px #000}
+.gs-note{font-size:.72rem;opacity:.85;margin-bottom:4px;text-shadow:0 1px 4px #000}
+.gs-table{text-shadow:0 1px 3px #000;width:100%;border-collapse:collapse;font-size:.86rem;line-height:1.2;margin:0 !important}
+.gs-table th,.gs-table td{border:0 !important;border-bottom:1px solid rgba(255,255,255,.16) !important;
+  padding:4px 6px !important;text-align:right;color:#fff;font-variant-numeric:tabular-nums}
+.gs-table th{font-size:.76rem;font-weight:800;color:#cbd5e1}
+.gs-table th:first-child,.gs-table td:first-child{text-align:left;font-weight:700}
+.gs-table td:nth-child(2){font-weight:900;color:#fde68a}
+.gs-group{font-size:1rem;font-weight:800;margin:14px 0 6px}
+.gs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
+.gs-tile{border-radius:10px;padding:8px 12px;color:#fff;background:#172033;
+  border:1px solid rgba(255,255,255,.14)}
+.gs-tile small{display:block;font-size:.76rem;color:#cbd5e1;white-space:nowrap}
+.gs-tile b{font-size:1.4rem;font-weight:900;line-height:1.25;font-variant-numeric:tabular-nums}
+</style>
+"""
+
+
+def _render_stats_card_html(player, tables, is_elite=False):
+    """個人分析: 写真を上に置き、下へ行くほど背景になる試合成績カード"""
+    photo_url = _get_player_photo_url(player)
+    uri = _fetch_photo_data_uri(photo_url) if photo_url else ""
+    img = f"<div class='gs-photo' style='background-image:url({uri})'></div>" if uri else ""
+    has_data = bool(tables) and not tables["games"].empty
+    labels = [ALL_GAMES] + GAME_TYPES
+    if has_data:
+        stats = [calc_game_stats(filter_game_tables(tables, g), player) for g in labels]
+        note = "試合成績 ／ 出場 " + "・".join(
+            f"{g} {s['出場試合数']}試合" for g, s in zip(labels, stats)
+        )
+    else:
+        stats = [{k: None for k in GD_MAIN_STATS} for _ in labels]
+        note = "試合成績 ／ この年の試合データは未登録です"
+    rows = "".join(
+        f"<tr><td>{'盗塁数' if k == '盗塁' else k}</td>"
+        + "".join(f"<td>{fmt_game_stat(k, s[k])}</td>" for s in stats)
+        + "</tr>"
+        for k in GD_MAIN_STATS
+    )
+    head = "".join(f"<th>{g}</th>" for g in labels)
+    return (
+        f"<div class='gs-card{' elite' if is_elite else ''}'>{img}<div class='gs-shade'></div>"
+        f"<div class='gs-body'><div class='gs-name'>{_esc(player)}"
+        f"（{PLAYER_HANDS.get(player, '-')}打）</div><div class='gs-note'>{note}</div>"
+        f"<table class='gs-table'><thead><tr><th></th>{head}</tr></thead>"
+        f"<tbody>{rows}</tbody></table></div></div>"
+    )
+
+
+def _gd_course_mask(t, picks):
+    m = pd.Series(False, index=t.index)
+    r, c, ball = t["_row"], t["_col"], t["_sz"] != 1
+    for i, label in enumerate(GD_COURSE_OPTIONS[:9]):
+        if label in picks:
+            m |= (r == i // 3 + 1) & (c == i % 3 + 1)
+    for label, hit in zip(GD_COURSE_OPTIONS[9:], (r == 0, r == 4, c == 0, c == 4)):
+        if label in picks:
+            m |= hit & ball
+    return m
+
+
+GS_FILTER_KEYS = ["gs_s", "gs_b", "gs_o", "gs_r", "gs_h", "gs_t", "gs_c", "gs_v", "gs_i"]
+
+
+def _gs_reset_filters():
+    for k in GS_FILTER_KEYS:
+        st.session_state[k] = []
+
+
+def render_game_stats_tab(tables, player):
+    if not tables or tables["games"].empty:
+        st.info("この年の試合データがまだ登録されていません。管理者の「データ登録」から登録できます。")
+        return
+    mine = tables["appear"][tables["appear"]["player"] == player]
+    if mine.empty:
+        st.warning(f"{player} の試合成績データがありません。")
+        return
+    c1, c2 = st.columns([1, 2])
+    game_type = c1.selectbox("試合種別", [ALL_GAMES] + GAME_TYPES, key="gs_type")
+    games = tables["games"]
+    games = games[games[GD_ID].isin(mine[GD_ID])]
+    if game_type != ALL_GAMES:
+        games = games[games["試合種別"] == game_type]
+    names = {
+        r["試合ID"]: f"{r['日付']} vs {r['対戦相手']}（{r['試合種別']}）"
+        + ("" if r["試合ID"].count("_") < 2 else f" 第{r['試合ID'].rsplit('_', 1)[1]}試合")
+        for r in games.sort_values(GD_ID, ascending=False).to_dict("records")
+    }
+    game_id = c2.selectbox(
+        "試合", [""] + list(names),
+        format_func=lambda g: names.get(g, "すべての試合"), key="gs_game",
+    )
+    if games.empty:
+        st.info(f"{game_type}の出場データがありません。")
+        return
+    pitch = tables["pitch"]
+    ptypes = [t for t in pitch["_ptype"].value_counts().index if t]
+    with st.expander("🔍 詳細状況の選択（何も選ばない項目は「すべて」になります）", expanded=True):
+        a, b, c = st.columns(3)
+        s_sel = a.multiselect("ストライクカウント", [0, 1, 2], key="gs_s", placeholder="すべて")
+        b_sel = b.multiselect("ボールカウント", [0, 1, 2, 3], key="gs_b", placeholder="すべて")
+        o_sel = c.multiselect("アウトカウント", [0, 1, 2], key="gs_o", placeholder="すべて")
+        r_sel = a.multiselect(
+            "走者状況", list(GD_RUNNERS) + ["走者あり", "得点圏"], key="gs_r",
+            placeholder="すべて",
+        )
+        h_sel = b.multiselect("対戦投手の左右", ["右", "左"], key="gs_h", placeholder="すべて")
+        t_sel = c.multiselect("球種", ptypes, key="gs_t", placeholder="すべて")
+        c_sel = a.multiselect("投球コース", GD_COURSE_OPTIONS, key="gs_c", placeholder="すべて")
+        v_sel = b.multiselect(
+            "球速帯", [x[0] for x in GD_SPEED_BANDS], key="gs_v", placeholder="すべて"
+        )
+        i_sel = c.multiselect(
+            "イニング", ["序盤（1〜3回）", "中盤（4〜6回）", "終盤（7回以降）"], key="gs_i",
+            placeholder="すべて",
+        )
+        st.button("条件をすべて解除", key="gs_reset", on_click=_gs_reset_filters)
+
+    def cond(t):
+        m = pd.Series(True, index=t.index)
+        for sel, col in ((s_sel, "_s"), (b_sel, "_b"), (o_sel, "_o"), (h_sel, "_phand"),
+                         (t_sel, "_ptype")):
+            if sel:
+                m &= t[col].isin(sel)
+        if r_sel:
+            hit = t["_runner"].isin([GD_RUNNERS[r] for r in r_sel if r in GD_RUNNERS])
+            if "走者あり" in r_sel:
+                hit |= t["_runner"] != "000"
+            if "得点圏" in r_sel:
+                hit |= t["_risp"] == 1
+            m &= hit
+        if c_sel:
+            m &= _gd_course_mask(t, c_sel)
+        if v_sel:
+            hit = pd.Series(False, index=t.index)
+            for label, lo, hi in GD_SPEED_BANDS:
+                if label in v_sel:
+                    hit |= (t["_speed"] >= lo) & (t["_speed"] < hi)
+            m &= hit
+        if i_sel:
+            part = np.select([t["_inn"] <= 3, t["_inn"] <= 6], ["序", "中"], "終")
+            m &= pd.Series(part, index=t.index).isin([x[0] for x in i_sel])
+        return t[m]
+
+    filtered = any([s_sel, b_sel, o_sel, r_sel, h_sel, t_sel, c_sel, v_sel, i_sel])
+    cur = filter_game_tables(tables, game_type, game_id or None)
+    stats = calc_game_stats(cur, player, cond if filtered else None)
+    st.caption(
+        f"**{player}** ／ {game_type} ／ {names.get(game_id, 'すべての試合')} ／ "
+        f"{'詳細条件あり' if filtered else '全状況'} ／ 打席 n={stats['打席']}・投球 n={stats['_投球数']}"
+    )
+    html = ""
+    for title, keys in GD_STAT_GROUPS:
+        html += f"<div class='gs-group'>{title}</div><div class='gs-grid'>" + "".join(
+            f"<div class='gs-tile'><small>{k}</small><b>{fmt_game_stat(k, stats[k])}</b></div>"
+            for k in keys
+        ) + "</div>"
+    st.markdown(html, unsafe_allow_html=True)
+    if filtered:
+        st.caption(
+            "打席の成績は「打席が終わった1球」が条件に合うものだけを数えます。"
+            "出場試合数と守備は詳細状況では絞り込まれません。"
+        )
+    with st.expander("📑 対象の打席を表で見る"):
+        t = cur["pitch"]
+        t = t[(t["player"] == player) & (t["_pa"] != "")]
+        t = cond(t) if filtered else t
+        show = [GD_TYPE, "日付", GD_OPP, "イニング", "投手名", "投手投げ手左右", "アウトカウント",
+                "ボールカウント", "ストライクカウント", "走者状況", "球種", "球速", "打席結果", "打点数"]
+        st.dataframe(t[show], hide_index=True, use_container_width=True)
+    with st.expander("ℹ️ 計算方法"):
+        st.markdown(
+            f"""
+- **K%・BB%** ＝ 三振・四球 ÷ 打席　／　**得点圏打率** ＝ 走者が二塁か三塁にいる打数での打率
+- **出塁率** ＝（安打＋四球＋死球）÷（打数＋四球＋死球＋犠飛）
+- **wOBA** ＝（四球×{WOBA_W['BB']}＋死球×{WOBA_W['HBP']}＋単打×{WOBA_W['1B']}＋二塁打×{WOBA_W['2B']}＋三塁打×{WOBA_W['3B']}＋本塁打×{WOBA_W['HR']}）÷（打数＋四球＋犠飛＋死球）。敬遠は除きます
+- **見逃し%・空振り%・ファール%・スイング%** ＝ それぞれの球数 ÷ 全投球（スイング ＝ 空振り＋ファール＋打球。バントも含みます）
+- **SZ-／BZ-スイング%** ＝ ストライクゾーン／ボールゾーンの投球のうちスイングした割合
+- **コンタクト%** ＝（ファール＋打球）÷ スイング。SZ-／BZ- はそれぞれのゾーン内で計算
+- **守備機会** ＝ 刺殺＋補殺＋失策（「捕球順」から計算）　／　**守備率** ＝（刺殺＋補殺）÷ 守備機会
+"""
+        )
+
+
+def _clear_game_caches():
+    st.cache_data.clear()
+    load_game_tables.clear()
+
+
+def render_game_register():
+    st.info("試合データ（Excel または CSV）を選ぶと、全選手分をまとめて登録します。複数の試合も一度に選べます。")
+    files = st.file_uploader(
+        "試合データをアップロード", type=["xlsx", "xlsm", "csv"],
+        accept_multiple_files=True,
+        key=f"gd_files_{st.session_state.get('gd_round', 0)}",
+    )
+    done = st.session_state.pop("gd_done", None)
+    if done:
+        st.success(done)
+    entries, ready = [], True
+    for n, file in enumerate(files or []):
+        with st.container(border=True):
+            st.markdown(f"**{_esc(file.name)}**")
+            try:
+                df = read_game_file(file)
+                day, opp = game_file_summary(df)
+            except Exception as e:
+                st.error(f"読み込めませんでした: {e}")
+                ready = False
+                continue
+            if day[:4] not in YEARS:
+                st.error(f"{day[:4]}年の試合は登録できません（対象: {'・'.join(YEARS)}年）。")
+                ready = False
+                continue
+            c1, c2, c3 = st.columns(3)
+            c1.text_input("日付", day, disabled=True, key=f"gd_day_{file.file_id}")
+            opp = c2.text_input("対戦相手", opp, key=f"gd_opp_{file.file_id}").strip()
+            game_type = c3.selectbox(
+                "試合種別", GAME_TYPES, index=None, placeholder="OP戦か公式戦を選択",
+                key=f"gd_type_{file.file_id}",
+            )
+            try:
+                saved = load_game_tables(day[:4])[0]["games"]
+            except Exception as e:
+                st.error(f"登録済みデータを確認できませんでした: {e}")
+                ready = False
+                continue
+            opp_key = opp.replace("_", " ")
+            base_id = f"{day}_{opp_key}"
+            same = (
+                []
+                if saved.empty
+                else [g for g in saved[GD_ID] if g == base_id or g.startswith(base_id + "_")]
+            )
+            game_id = base_id
+            if same:
+                how = st.radio(
+                    "同じ日・同じ相手の試合がすでに登録されています",
+                    ["上書きする", "ダブルヘッダーの別の試合として追加する"],
+                    key=f"gd_dup_{file.file_id}",
+                )
+                game_id = same[-1] if how == "上書きする" else f"{base_id}_{len(same) + 1}"
+                if how == "上書きする" and len(same) > 1:
+                    game_id = st.selectbox("上書きする試合", same, key=f"gd_ow_{file.file_id}")
+            df[GD_ID], df[GD_OPP], df[GD_TYPE] = game_id, opp, game_type or ""
+            t = build_game_tables(df)
+            unknown = sorted({
+                _nfkc(r) for r in t["pitch"].loc[t["pitch"]["_pa"] == "?", "打席結果"]
+            })
+            if unknown:
+                st.warning(
+                    "判定できない打席結果があります（アウトの打数として数えます）: " + "、".join(unknown)
+                )
+            stranger = sorted(set(t["pitch"]["player"]) - set(PLAYERS))
+            if stranger:
+                st.warning("選手一覧にない打者がいます: " + "、".join(stranger))
+            with st.expander("登録前に成績を確認"):
+                keys = ["打席", "打数", "安打", "二塁打", "三塁打", "本塁打", "打点", "四球", "死球",
+                        "三振", "犠打", "犠飛", "盗塁", "守備機会", "失策数"]
+                names = sort_players_by_number(t["appear"]["player"].unique().tolist())
+                check = pd.DataFrame([
+                    {"選手": p, **{k: v for k, v in calc_game_stats(t, p).items() if k in keys}}
+                    for p in names
+                ])
+                st.dataframe(check[["選手"] + keys], hide_index=True, use_container_width=True)
+            if not game_type or not opp:
+                ready = False
+            entries.append((day[:4], game_id, df))
+    ids = [g for _, g, _ in entries]
+    if len(ids) != len(set(ids)):
+        st.error("同じ日・同じ相手のファイルが重なっています。ダブルヘッダーは1試合ずつ登録してください。")
+        ready = False
+    if files:
+        if not ready:
+            st.caption("すべてのファイルで試合種別を選び、エラーがなくなると保存できます。")
+        if st.button("試合データを保存", type="primary", disabled=not ready, key="gd_save"):
+            try:
+                with st.spinner("GitHubに保存中..."):
+                    for year in sorted({y for y, _, _ in entries}):
+                        new = [d for y, _, d in entries if y == year]
+                        new_ids = [g for y, g, _ in entries if y == year]
+                        old = fetch_game_detail(year)
+                        if not old.empty:
+                            old = old[~old[GD_ID].isin(new_ids)]
+                        merged = pd.concat([old] + new, ignore_index=True).fillna("")
+                        ok, msg = save_to_github(merged, game_detail_path(year))
+                        if not ok:
+                            raise RuntimeError(msg)
+            except Exception as e:
+                _clear_game_caches()
+                st.error(f"保存に失敗しました: {e}")
+            else:
+                _clear_game_caches()
+                st.session_state["gd_done"] = f"✅ {len(entries)}試合を保存しました。"
+                st.session_state["gd_round"] = st.session_state.get("gd_round", 0) + 1
+                st.rerun()
+    with st.expander("🗂️ 登録済みの試合を確認・削除"):
+        year = st.radio("年", YEARS, horizontal=True, key="gd_list_year")
+        try:
+            games = load_game_tables(year)[0]["games"]
+        except Exception as e:
+            st.error(f"読み込めませんでした: {e}")
+            return
+        if games.empty:
+            st.info(f"{year}年の試合データはまだ登録されていません。")
+            return
+        st.dataframe(games.drop(columns=[GD_ID]), hide_index=True, use_container_width=True)
+        target = st.selectbox(
+            "削除する試合", games[GD_ID].tolist(), index=None,
+            placeholder="試合を選択", key="gd_del_target",
+        )
+        if target and st.button(f"「{target}」を完全に削除する", key="gd_del_btn"):
+            try:
+                old = fetch_game_detail(year)
+                ok, msg = save_to_github(old[old[GD_ID] != target], game_detail_path(year))
+                if not ok:
+                    raise RuntimeError(msg)
+                _clear_game_caches()
+                st.rerun()
+            except Exception as e:
+                st.error(f"削除に失敗しました: {e}")
+
+
+# =========================================================
 # 👤 個人分析 ＞ 全項目一覧
 # =========================================================
 OV_KEYWORDS = [
@@ -1830,9 +2715,7 @@ OV_CSS = """
   border:2px solid #fbbf24;box-shadow:0 0 22px rgba(239,68,68,.65);font-size:1.02rem}
 .ov-elite{display:inline-block;background:linear-gradient(135deg,#fde68a,#f59e0b);color:#7f1d1d;
   font-weight:900;border-radius:999px;padding:2px 12px;margin-right:8px}
-.ov-photo-card.elite{background:linear-gradient(160deg,#b91c1c,#450a0a);border:3px solid #ef4444;
-  box-shadow:0 0 24px rgba(239,68,68,.65)}
-.st-key-hex_elite,.st-key-hex_normal{height:480px !important;box-sizing:border-box;
+.st-key-hex_elite,.st-key-hex_normal{height:580px !important;box-sizing:border-box;
   border-radius:14px;padding:10px;display:flex;flex-direction:column;justify-content:space-between}
 .st-key-hex_normal{border:1px solid rgba(255,255,255,.16);
   background:linear-gradient(160deg,#1e293b,#0f172a);box-shadow:0 4px 14px rgba(0,0,0,.3)}
@@ -1841,15 +2724,7 @@ OV_CSS = """
   box-shadow:0 0 24px rgba(239,68,68,.45)}
 .ov-hex-blue{background:#eff6ff;color:#1e3a8a;border:2px solid #3b82f6}
 .ov-hex-white{background:#ffffff;color:#111827;border:2px solid #cbd5e1}
-.ov-photo-card{height:480px;box-sizing:border-box;border-radius:14px;padding:12px;
-  background:linear-gradient(135deg,#1e293b,#0f172a);border:1px solid rgba(255,255,255,.16);
-  box-shadow:0 4px 14px rgba(0,0,0,.3);text-align:center;
-  display:flex;flex-direction:column;justify-content:space-between}
-.ov-photo-card img{border-radius:12px;height:416px;width:100%;object-fit:cover;object-position:top;display:block}
-.ov-photo-cap{margin-top:8px;color:#fff;font-weight:700;font-size:1rem;line-height:1.2}
-.ov-photo-empty{height:416px;display:flex;align-items:center;justify-content:center;
-  border-radius:12px;background:rgba(255,255,255,.06);color:#cbd5e1;font-size:.95rem}
-.ov-dev-card{height:480px;box-sizing:border-box;overflow-y:auto;border-radius:14px;padding:12px 14px;
+.ov-dev-card{height:580px;box-sizing:border-box;overflow-y:auto;border-radius:14px;padding:12px 14px;
   background:linear-gradient(160deg,#1e293b,#0f172a);
   border:1px solid rgba(96,165,250,.4);box-shadow:0 4px 14px rgba(0,0,0,.3);color:#fff}
 .ov-dev-title{font-size:.98rem;font-weight:800;margin-bottom:8px;padding-bottom:6px;
@@ -2148,7 +3023,9 @@ def _render_dev_sheet_html(player, me_practice_df, game_df):
     )
 
 
-def _render_hex_radar(cur_all, metrics, player, me_practice_df=None, game_df=None):
+def _render_hex_radar(
+    cur_all, metrics, player, me_practice_df=None, game_df=None, tables=None
+):
     labels, player_scores, team_scores = [], [], []
     players_in_period = cur_all["player"].dropna().unique().tolist()
     all_totals = {p: 0.0 for p in players_in_period}
@@ -2193,11 +3070,15 @@ def _render_hex_radar(cur_all, metrics, player, me_practice_df=None, game_df=Non
         )
     is_elite = tier_cls == "ov-hex-red"
     elite_badge = "<span class='ov-elite'>🔥 TOP 33% 好成績</span>" if is_elite else ""
-    col_dev, col_radar, col_photo = st.columns([1.25, 1.35, 0.95])
+    col_dev, col_stats, col_radar = st.columns([1.15, 1.2, 1.3])
     with col_dev:
         st.markdown(
             _render_dev_sheet_html(player, me_practice_df, game_df),
             unsafe_allow_html=True,
+        )
+    with col_stats:
+        st.markdown(
+            _render_stats_card_html(player, tables, is_elite), unsafe_allow_html=True
         )
     with col_radar, st.container(key="hex_elite" if is_elite else "hex_normal"):
         st.markdown(
@@ -2237,33 +3118,19 @@ def _render_hex_radar(cur_all, metrics, player, me_practice_df=None, game_df=Non
                 radialaxis=dict(
                     visible=True, range=[0, 10], tickvals=[0, 2, 4, 6, 8, 10]
                 ),
+                angularaxis=dict(tickfont=dict(size=11, color="#fff")),
                 bgcolor="rgba(15, 23, 42, 0.35)",
             ),
             paper_bgcolor="rgba(0,0,0,0)",
-            height=396,
-            margin=dict(l=40, r=40, t=24, b=20),
+            height=490,
+            margin=dict(l=88, r=88, t=24, b=20),
             legend=dict(
+                font=dict(color="#fff"),
                 orientation="h", yanchor="bottom", y=1.04, xanchor="center", x=0.5
             ),
         )
         st.plotly_chart(
             fig, use_container_width=True, config={"displayModeBar": False}
-        )
-    with col_photo:
-        photo_url = _get_player_photo_url(player)
-        hand = PLAYER_HANDS.get(player, "-")
-        uri = _fetch_photo_data_uri(photo_url) if photo_url else ""
-        media_html = (
-            f"<img src='{uri}' alt='{_esc(player)}' />"
-            if uri
-            else "<div class='ov-photo-empty'>この選手の写真は未登録です</div>"
-        )
-        st.markdown(
-            f"<div class='ov-photo-card{' elite' if is_elite else ''}'>"
-            f"{media_html}"
-            f"<div class='ov-photo-cap'>{_esc(player)}（{hand}打）</div>"
-            f"</div>",
-            unsafe_allow_html=True,
         )
 
 
@@ -2327,12 +3194,12 @@ def _spark_measured_days(me_df, all_df, col, color="#4a90d9", height=155):
     return fig
 
 
-def render_player_overview(db_df, model, player, db_game=None):
+def render_player_overview(db_df, model, player, db_game=None, tables=None):
     data, metrics = prepare_overview_data(db_df, model)
     if data.empty or not metrics:
         st.info("集計できる指標データがありません。")
         return
-    st.markdown(HOME_CSS + OV_CSS, unsafe_allow_html=True)
+    st.markdown(HOME_CSS + OV_CSS + GD_CSS, unsafe_allow_html=True)
     conds = sorted(data["cond"].unique().tolist())
     if "ov_conds" not in st.session_state:
         st.session_state["ov_conds"] = conds
@@ -2381,7 +3248,9 @@ def render_player_overview(db_df, model, player, db_game=None):
         f"**{player}** ／ 期間: **{period}**（{me['Day'].min():%Y-%m-%d}〜{me['Day'].max():%Y-%m-%d}） ／ "
         f"条件: {', '.join(sel_conds)} ／ n={len(me)}"
     )
-    _render_hex_radar(cur_all, metrics, player, me_practice_df=me, game_df=db_game)
+    _render_hex_radar(
+        cur_all, metrics, player, me_practice_df=me, game_df=db_game, tables=tables
+    )
     player_means_df = cur_all.groupby("player")[metrics].mean()
     team_means = player_means_df.mean()
     st.subheader("⭐ 主要3項目")
@@ -4129,11 +4998,27 @@ def _game_card_html(metric, player_df, team_df, player_col, view_mode, hand="右
     )
 
 
-def render_game_tab(db_game, model, target_player):
-    st.markdown(OV_CSS + ZONE_CSS, unsafe_allow_html=True)
+def render_game_tab(db_game, model, target_player, tables=None):
+    st.markdown(OV_CSS + ZONE_CSS + GD_CSS, unsafe_allow_html=True)
     st.markdown("<div class='zn-h'>🏟️ 試合分析</div>", unsafe_allow_html=True)
+    hand = PLAYER_HANDS.get(target_player, "右")
+    st.markdown(
+        f"<div class='zn-vs' style='justify-content:space-between'>"
+        f"{_player_face_html(target_player, 'GAME 試合')}"
+        f"<div style='font-size:.75rem;opacity:.85;text-align:right'>{hand}打者の視点（捕手目線）<br>"
+        f"選手の切り替えは左上の「☰」から</div></div>",
+        unsafe_allow_html=True,
+    )
+    tab_swing, tab_stats = st.tabs(["スイングデータ", "試合成績"])
+    with tab_swing:
+        render_game_swing_tab(db_game, model, target_player)
+    with tab_stats:
+        render_game_stats_tab(tables, target_player)
+
+
+def render_game_swing_tab(db_game, model, target_player):
     if db_game is None or db_game.empty:
-        st.info("該当年の試合データ (game_data.csv) が登録されていません。")
+        st.info("この年の試合スイングデータが登録されていません。")
         return
     player_col = (
         "Player Name" if "Player Name" in db_game.columns else db_game.columns[-1]
@@ -4160,16 +5045,9 @@ def render_game_tab(db_game, model, target_player):
     all_g = add_blasts_to_df(all_g)
     mine = all_g[all_g[player_col] == target_player]
     if mine.empty:
-        st.warning(f"{target_player} の試合データがありません。")
+        st.warning(f"{target_player} の試合スイングデータがありません。")
         return
     hand = PLAYER_HANDS.get(target_player, "右")
-    st.markdown(
-        f"<div class='zn-vs' style='justify-content:space-between'>"
-        f"{_player_face_html(target_player, 'GAME 試合')}"
-        f"<div style='font-size:.75rem;opacity:.85;text-align:right'>{hand}打者の視点（捕手目線）<br>"
-        f"選手の切り替えは左上の「☰」から</div></div>",
-        unsafe_allow_html=True,
-    )
     c1, c2, c3 = st.columns(3)
     period = c1.selectbox(
         "📅 期間",
@@ -4457,7 +5335,12 @@ def render_admin_meat_table_tab(db_df, db_game, selected_year):
             st.markdown("---")
             st.markdown("##### 🗑️ 打球データを選択して削除（GitHubから完全削除）")
             options_map = {}
+            swing_from_detail = int(selected_year) >= SWING_FROM_DETAIL_YEAR
+            if swing_from_detail:
+                st.caption("試合の打球は「データ登録」で試合データを上書きして修正してください（ここでは練習のみ削除できます）。")
             for idx, row in over_view_sorted.iterrows():
+                if swing_from_detail and row.get("_source") == "試合":
+                    continue
                 dt_str = str(row.get("DateTime", ""))
                 src_str = str(row.get("_source", ""))
                 pl_str = str(row.get(player_col, ""))
@@ -4604,14 +5487,22 @@ else:
     with st.sidebar:
         selected_year = st.radio(
             "年度",
-            ["2026", "2027"],
+            YEARS,
             horizontal=True,
             key="sidebar_year_select",
             label_visibility="collapsed",
         )
         st.markdown("### ⚾️ TOYOTA BASEBALL")
     db_practice = _filter_df_by_year(db_practice_raw, selected_year)
-    db_game = _filter_df_by_year(db_game_raw, selected_year)
+    try:
+        game_tables, detail_swing = load_game_tables(selected_year)
+    except Exception as e:
+        game_tables, detail_swing = build_game_tables(None), pd.DataFrame()
+        st.warning(f"試合成績データを読み込めませんでした。時間をおいて再読み込みしてください。（{e}）")
+    if int(selected_year) >= SWING_FROM_DETAIL_YEAR:
+        db_game = add_squared_up(detail_swing.copy())
+    else:
+        db_game = _filter_df_by_year(db_game_raw, selected_year)
     if current_pw == "3335":
         target_players = ["#33 網谷 圭将", "#35 永濱 晃汰"]
         if not db_practice.empty:
@@ -4626,6 +5517,10 @@ else:
             )
             if player_col_game in db_game.columns:
                 db_game = db_game[db_game[player_col_game].isin(target_players)]
+        game_tables = {
+            k: t[t["player"].isin(target_players)] if "player" in t.columns else t
+            for k, t in game_tables.items()
+        }
     db_df = db_practice.copy() if not db_practice.empty else pd.DataFrame()
     if not db_df.empty:
         _pcol = "Player Name" if "Player Name" in db_df.columns else db_df.columns[-1]
@@ -4712,15 +5607,19 @@ else:
                 st.session_state["_sel_player"] = chosen_sb
             else:
                 st.session_state["_sel_player"] = None
-        if page == P_GAME and not db_game.empty:
-            game_player_col = (
-                "Player Name"
-                if "Player Name" in db_game.columns
-                else db_game.columns[-1]
-            )
-            game_players = _order_players_with_login(
-                db_game[game_player_col].dropna().unique().tolist(), login_player
-            )
+        if page == P_GAME:
+            game_names = set()
+            if not db_game.empty:
+                game_player_col = (
+                    "Player Name"
+                    if "Player Name" in db_game.columns
+                    else db_game.columns[-1]
+                )
+                game_names |= set(db_game[game_player_col].dropna())
+            if not game_tables["appear"].empty:
+                # 投手など選手一覧にいない人は選択肢に出さない
+                game_names |= set(game_tables["appear"]["player"]) & set(PLAYERS)
+            game_players = _order_players_with_login(sorted(game_names), login_player)
             if game_players:
                 if st.session_state.get("sidebar_game_player") not in game_players:
                     prev_game = st.session_state.get("_sel_game_player") or login_player
@@ -4766,7 +5665,13 @@ else:
                 key="p_view",
             )
             if p_view == "全項目一覧":
-                render_player_overview(db_df, knn_model, selected_player, db_game=db_game)
+                render_player_overview(
+                    db_df,
+                    knn_model,
+                    selected_player,
+                    db_game=db_game,
+                    tables=game_tables,
+                )
             elif p_view == "コース別分析":
                 render_player_course_grid(
                     db_df, knn_model, player_col, selected_player, is_admin=is_admin
@@ -4778,12 +5683,16 @@ else:
     if page == P_COMPARE:
         render_compare_tab(db_df, db_game, knn_model, login_player=login_player)
     if page == P_REGISTER:
-        st.title("🔴 CSV登録")
+        st.title("🔴 データ登録")
         st.warning("⚠️ 「練習用データ」は練習タブへ、「試合用データ」は試合タブへ反映されます。")
         data_type = st.radio(
-            "登録先を選択", ["練習用データ (data.csv)", "試合用データ (game_data.csv)"]
+            "登録先を選択", ["練習用データ (CSV)", "試合用データ (Excel・CSV)"]
         )
-        file = st.file_uploader("CSVファイルをアップロード", type="csv")
+        file = None
+        if "試合用" in data_type:
+            render_game_register()
+        else:
+            file = st.file_uploader("CSVファイルをアップロード", type="csv")
         if file:
             raw_df = pd.read_csv(file, header=None, dtype=str)
             header_idx = None
@@ -4797,85 +5706,45 @@ else:
                     str(c).strip() for c in raw_df.iloc[header_idx].values
                 ]
                 df_new = df_new.dropna(subset=["DateTime"])
-                if "練習用" in data_type:
-                    df_new["スイング条件"] = (
-                        raw_df.iloc[header_idx + 1 :, 20].values
-                        if raw_df.shape[1] > 20
-                        else "未設定"
-                    )
-                    file_path, current_db = GITHUB_FILE_PATH, db_practice_raw
-                    player_val = st.selectbox(
-                        "登録選手を選択",
-                        [""] + sort_players_by_number(PLAYERS),
-                    )
-                    if st.button("GitHubに保存"):
-                        if not player_val:
-                            st.error("選手を選択してください。")
+                df_new["スイング条件"] = (
+                    raw_df.iloc[header_idx + 1 :, 20].values
+                    if raw_df.shape[1] > 20
+                    else "未設定"
+                )
+                file_path, current_db = GITHUB_FILE_PATH, db_practice_raw
+                player_val = st.selectbox(
+                    "登録選手を選択",
+                    [""] + sort_players_by_number(PLAYERS),
+                )
+                if st.button("GitHubに保存"):
+                    if not player_val:
+                        st.error("選手を選択してください。")
+                    else:
+                        df_new["Player Name"] = player_val
+                        combined = pd.concat(
+                            [current_db, df_new], ignore_index=True
+                        ).drop_duplicates(
+                            subset=["DateTime", "Player Name"], keep="last"
+                        )
+                        ok, msg = save_to_github(combined, file_path)
+                        if ok:
+                            st.success("保存成功！")
+                            st.cache_data.clear()
+                            st.rerun()
                         else:
-                            df_new["Player Name"] = player_val
-                            combined = pd.concat(
-                                [current_db, df_new], ignore_index=True
-                            ).drop_duplicates(
-                                subset=["DateTime", "Player Name"], keep="last"
-                            )
-                            ok, msg = save_to_github(combined, file_path)
-                            if ok:
-                                st.success("保存成功！")
-                                st.cache_data.clear()
-                                st.rerun()
-                            else:
-                                st.error(msg)
-                else:
-                    file_path, current_db = GITHUB_GAME_FILE_PATH, db_game_raw
-                    st.info("試合用CSVを全選手一括で登録します。")
-                    col_o, col_p, col_s, col_c = (
-                        df_new.columns[0],
-                        df_new.columns[1],
-                        df_new.columns[2],
-                        df_new.columns[3],
-                    )
-                    opponent_name = st.text_input("対戦相手名を入力")
-                    game_cat = st.selectbox("試合種別", ["OP戦", "公式戦"])
-                    if st.button("試合データを一括保存"):
-                        if not opponent_name:
-                            st.error("対戦相手名を入力してください。")
-                        else:
-                            df_new[col_o] = opponent_name
-                            df_new["試合区別"] = game_cat
-                            df_new["Player Name"] = (
-                                df_new[col_p]
-                                .astype(str)
-                                .apply(
-                                    lambda x: next(
-                                        (p for p in PLAYERS if p in x or x in p), x
-                                    )
-                                )
-                            )
-                            coords = df_new[col_c].apply(convert_course_to_coord)
-                            df_new["StrikeZoneX"] = [c[0] for c in coords]
-                            df_new["StrikeZoneY"] = [c[1] for c in coords]
-                            combined = pd.concat(
-                                [current_db, df_new], ignore_index=True
-                            ).drop_duplicates(
-                                subset=["DateTime", "Player Name"], keep="last"
-                            )
-                            ok, msg = save_to_github(combined, file_path)
-                            if ok:
-                                st.success(f"試合データ({game_cat})を保存しました！")
-                                st.cache_data.clear()
-                                st.rerun()
-                            else:
-                                st.error(msg)
+                            st.error(msg)
     if page == P_MEAT_TABLE and is_admin:
         render_admin_meat_table_tab(db_practice, db_game, selected_year)
     if page == P_GAME:
-        if db_game.empty:
+        if db_game.empty and game_tables["appear"].empty:
             st.title("🏟️ 試合分析")
-            st.info(f"{selected_year}年の試合データ (game_data.csv) が登録されていません。")
+            st.info(f"{selected_year}年の試合データがまだ登録されていません。")
         elif not target_game_player:
             st.title("🏟️ 試合分析")
             st.info(
                 "左上の「☰」メニューを開き、サイドバーから選手を選択してください。"
             )
         else:
-            render_game_tab(db_game, knn_model, target_game_player)
+            render_game_tab(
+                db_game, knn_model, target_game_player, tables=game_tables
+            )
