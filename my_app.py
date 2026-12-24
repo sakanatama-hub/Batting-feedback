@@ -68,27 +68,27 @@ DEVELOPMENT_SHEETS = {
         (
             "(打撃)",
             [
-                ("OPS1.000以上", None),
+                ("OPS1.000以上", "game:OPS"),
                 ("バットスピード試合平均107km/h以上", "game_bat_speed_avg"),
-                ("出塁率.500以上", None),
+                ("出塁率.500以上", "game:出塁率"),
             ],
         ),
         (
             "(守備)",
             [
-                ("失策3以内", None),
-                ("守備率99%以上", None),
+                ("失策3以内", "game:失策数"),
+                ("守備率99%以上", "game:守備率"),
             ],
         ),
-        ("(走塁)", [("盗塁10以上", None)]),
+        ("(走塁)", [("盗塁10以上", "game:盗塁")]),
     ],
     "#2 逢澤 崚介": [
         (
             "(攻撃)",
             [
-                ("出塁率.500", None),
-                ("長打率.550", None),
-                ("2スト出塁率.400以上", None),
+                ("出塁率.500", "game:出塁率"),
+                ("長打率.550", "game:長打率"),
+                ("2スト出塁率.400以上", "game:2S出塁率"),
                 ("アッパースイング度8~12度", "practice_upper_avg"),
             ],
         ),
@@ -102,7 +102,7 @@ DEVELOPMENT_SHEETS = {
         (
             "(走塁)",
             [
-                ("全試合盗塁企画数10回", None),
+                ("全試合盗塁企画数10回", "game:盗塁企画数"),
                 ("決断シャッフルGO企画5回", None),
             ],
         ),
@@ -111,21 +111,21 @@ DEVELOPMENT_SHEETS = {
         (
             "(攻撃)",
             [
-                ("長打率.500", None),
+                ("長打率.500", "game:長打率"),
                 ("ワンショット率20%", None),
                 ("0,1S時スイングスピード平均116km/h", "game_01s_bat_speed_avg"),
                 ("監督がサインを出せるようにする", None),
             ],
         ),
-        ("(守備)", [("守備率99%以上", None)]),
+        ("(守備)", [("守備率99%以上", "game:守備率")]),
         ("(走塁)", [("盗塁タイム3.34秒", None)]),
     ],
     "#4 北村 祥治": [
-        ("(攻撃)", [("2ストライク後出塁率.380", None)]),
+        ("(攻撃)", [("2ストライク後出塁率.380", "game:2S出塁率")]),
         (
             "(守備)",
             [
-                ("守備率100%", None),
+                ("守備率100%", "game:守備率"),
                 ("球際率80%", None),
             ],
         ),
@@ -134,26 +134,26 @@ DEVELOPMENT_SHEETS = {
         (
             "(攻撃)",
             [
-                ("OPS.900以上", None),
-                ("長打率.500", None),
-                ("2ストライク後出塁率.333", None),
+                ("OPS.900以上", "game:OPS"),
+                ("長打率.500", "game:長打率"),
+                ("2ストライク後出塁率.333", "game:2S出塁率"),
                 ("ワンショット率15%以上", None),
             ],
         ),
-        ("(守備)", [("年間守備率98.5%", None)]),
+        ("(守備)", [("年間守備率98.5%", "game:守備率")]),
     ],
     "#6 佐藤 勇基": [
         (
             "(攻撃)",
             [
-                ("OPS.800以上", None),
+                ("OPS.800以上", "game:OPS"),
                 ("1球BT70%以上", None),
             ],
         ),
         (
             "(守備)",
             [
-                ("年間守備率99.5%以上", None),
+                ("年間守備率99.5%以上", "game:守備率"),
                 ("球際捕球率80%以上", None),
             ],
         ),
@@ -169,12 +169,12 @@ DEVELOPMENT_SHEETS = {
         (
             "(攻撃)",
             [
-                ("出塁率.400以上", None),
-                ("2ストライク後出塁率.300", None),
+                ("出塁率.400以上", "game:出塁率"),
+                ("2ストライク後出塁率.300", "game:2S出塁率"),
             ],
         ),
         ("(守備)", [("全試合補殺率70%以上", None)]),
-        ("(走塁)", [("JABA10盗塁", None)]),
+        ("(走塁)", [("JABA10盗塁", "game:公式戦盗塁")]),
     ],
     "#8 和田 佳大": [
         (
@@ -184,29 +184,29 @@ DEVELOPMENT_SHEETS = {
                 ("QAB60%", None),
             ],
         ),
-        ("(守備)", [("守備率99.2%", None)]),
-        ("(走塁)", [("JABA盗塁数6個", None)]),
+        ("(守備)", [("守備率99.2%", "game:守備率")]),
+        ("(走塁)", [("JABA盗塁数6個", "game:公式戦盗塁")]),
     ],
     "#9 今泉 颯太": [
         (
             "(攻撃)",
             [
-                ("長打率.500", None),
-                ("2ストライク後出塁率.350", None),
-                ("得点圏打率.333", None),
+                ("長打率.500", "game:長打率"),
+                ("2ストライク後出塁率.350", "game:2S出塁率"),
+                ("得点圏打率.333", "game:得点圏打率"),
             ],
         ),
         (
             "(守備)",
             [
-                ("失策3", None),
+                ("失策3", "game:失策数"),
                 ("送球ミス0", None),
             ],
         ),
         (
             "(走塁)",
             [
-                ("盗塁全試合10個以上", None),
+                ("盗塁全試合10個以上", "game:盗塁"),
                 ("20mTTタイム2.94以内", None),
             ],
         ),
@@ -216,15 +216,15 @@ DEVELOPMENT_SHEETS = {
             "(攻撃)",
             [
                 ("QAB55%以上", None),
-                ("出塁率.350", None),
+                ("出塁率.350", "game:出塁率"),
             ],
         ),
         (
             "(守備)",
             [
-                ("後逸率0.25%以下", None),
+                ("後逸率0.25%以下", "game:後逸率"),
                 ("2塁送球60%以上", None),
-                ("盗塁阻止率60%以上", None),
+                ("盗塁阻止率60%以上", "game:盗塁阻止率"),
             ],
         ),
     ],
@@ -236,16 +236,16 @@ DEVELOPMENT_SHEETS = {
         (
             "(攻撃)",
             [
-                ("OPS.680以上", None),
+                ("OPS.680以上", "game:OPS"),
                 ("ワンショット率15%以上", None),
-                ("2S後出塁率.330以上", None),
+                ("2S後出塁率.330以上", "game:2S出塁率"),
                 ("打球速度170km/h以上", "practice_ev_max"),
             ],
         ),
         (
             "(守備)",
             [
-                ("盗塁阻止率60%以上", None),
+                ("盗塁阻止率60%以上", "game:盗塁阻止率"),
                 ("ストライク率70%以上", None),
                 ("後逸率95%以上", None),
                 ("年間基礎練習2.5万球", None),
@@ -253,8 +253,8 @@ DEVELOPMENT_SHEETS = {
         ),
     ],
     "#27 小畑 尋規": [
-        ("(攻撃)", [("AB打球率30%", None)]),
-        ("(守備)", [("守備率100%", None)]),
+        ("(攻撃)", [("AB打球率30%", "game:AB打球率")]),
+        ("(守備)", [("守備率100%", "game:守備率")]),
     ],
 }
 
@@ -1030,6 +1030,21 @@ def prepare_home_data(df, _model):
     return tidy, meta
 
 
+# 横並びの列では、一番高い枠にほかの枠の高さを合わせる
+EQ_CARDS = (
+    ":is(.hm-top,.hm-kpi-card,.ov-tile,.cb-grid-head,.gm-block,.cb-hero-card,"
+    ".cb-best-rank-card,.eq-head)"
+)
+EQ_CSS = f"""
+<style>
+[data-testid="stColumn"]>[data-testid="stVerticalBlock"]{{height:100%}}
+[data-testid="stColumn"] [data-testid="stElementContainer"]:has({EQ_CARDS}),
+[data-testid="stColumn"] [data-testid="stElementContainer"] div:has({EQ_CARDS}){{
+  flex:1 1 auto;display:flex;flex-direction:column}}
+[data-testid="stColumn"] [data-testid="stElementContainer"] {EQ_CARDS}{{
+  flex:1 1 auto;box-sizing:border-box}}
+</style>
+"""
 NAV_CSS = """
 <style>
 [data-testid="stSidebarCollapsedControl"] button,
@@ -2106,7 +2121,7 @@ def _gd_fielding(row):
 def build_game_tables(raw):
     """試合詳細データから、打者の全投球・盗塁・守備・出場の表を作る"""
     empty = dict(pitch=pd.DataFrame(), steal=pd.DataFrame(), field=pd.DataFrame(),
-                 appear=pd.DataFrame(), games=pd.DataFrame())
+                 appear=pd.DataFrame(), games=pd.DataFrame(), catch=pd.DataFrame())
     if raw is None or raw.empty:
         return empty
     d = raw.reset_index(drop=True).copy()
@@ -2147,11 +2162,13 @@ def build_game_tables(raw):
                       "_hx": "打球位置x座標", "_hy": "打球位置y座標"}.items():
         d[new] = _gd_num(d[name]) if name in d.columns else np.nan
     d["_px"] = GD_ZONE_X0 + GD_ZONE_X1 - d["_px"]
+    d["_rank"] = d["打球ランク"].map(_nfkc) if "打球ランク" in d.columns else ""
+    d["_pb"] = _gd_num(d["捕逸有無"]).fillna(0) if "捕逸有無" in d.columns else 0
     d["_dir"] = d["打球方向"].map(_nfkc) if "打球方向" in d.columns else ""
 
     half = [d[GD_ID], d["_inn"], d["表/裏"]]
     has_next = d.groupby(half, sort=False).cumcount(ascending=False) > 0
-    steals, fields, appear = [], [], set()
+    steals, fields, appear, catch = [], [], set(), []
     rows = d.to_dict("records")
     for i, row in enumerate(rows):
         base = {GD_ID: row[GD_ID], GD_TYPE: row[GD_TYPE]}
@@ -2163,6 +2180,13 @@ def build_game_tables(raw):
                 for name, ok in _gd_runner_moves(row, nxt):
                     steals.append({**row, "player": name, "_ok": ok})
         if own_def[i]:
+            against = []
+            if row["_sbflag"] == 1 or "盗塁" in _nfkc(row["作戦"]):
+                against = _gd_runner_moves(row, rows[i + 1] if has_next[i] else None)
+            catch.append({**base, "player": _gd_player(row["捕手名"]),
+                          "pitch": int(row["_is_pitch"]), "pb": int(row["_pb"] == 1),
+                          "sb": sum(ok for _, ok in against),
+                          "cs": sum(not ok for _, ok in against)})
             for c in GD_FIELDERS.values():
                 appear.add((row[GD_ID], row[GD_TYPE], _gd_player(row[c])))
             for pos, (po, a, e) in _gd_fielding(row).items():
@@ -2183,6 +2207,9 @@ def build_game_tables(raw):
             sorted(a for a in appear if a[2]), columns=[GD_ID, GD_TYPE, "player"]
         ),
         games=games,
+        catch=pd.DataFrame(
+            catch, columns=[GD_ID, GD_TYPE, "player", "pitch", "pb", "sb", "cs"]
+        ),
     )
 
 
@@ -2307,6 +2334,39 @@ def calc_game_stats(tables, player, cond=None):
     }
 
 
+def calc_dev_stat(tables, player, key):
+    """育成シートの目標に対する現状を (文字, 数値があるか) で返す"""
+    none = ("数値なし", False)
+    if not tables or tables["appear"].empty:
+        return none
+    if key == "公式戦盗塁":
+        tables, key = filter_game_tables(tables, "公式戦"), "盗塁"
+    if player not in set(tables["appear"]["player"]):
+        return none
+    if key in ("盗塁阻止率", "後逸率"):
+        t = tables["catch"]
+        t = t[t["player"] == player]
+        if key == "盗塁阻止率":
+            a, b, digits = t["cs"].sum(), t["cs"].sum() + t["sb"].sum(), 1
+        else:
+            a, b, digits = t["pb"].sum(), t["pitch"].sum(), 2
+        return (f"{a / b * 100:.{digits}f}%", True) if b else none
+    if key == "2S出塁率":
+        v = calc_game_stats(tables, player, lambda t: t[t["_s"] == 2])["出塁率"]
+        return (fmt_game_stat("出塁率", v), True) if v is not None else none
+    if key == "AB打球率":
+        t = tables["pitch"]
+        t = t[(t["player"] == player) & (t["_pa"] != "") & (t["_kind"] == "打球")]
+        return (f"{t['_rank'].isin(['A', 'B']).mean() * 100:.1f}%", True) if len(t) else none
+    v = calc_game_stats(tables, player)[key]
+    if v is None:
+        return none
+    if key == "守備率":
+        return f"{v * 100:.1f}%", True
+    unit = {"盗塁": "個", "失策数": "個", "盗塁企画数": "回"}.get(key, "")
+    return fmt_game_stat(key, v) + unit, True
+
+
 def fmt_game_stat(name, v):
     if v is None:
         return "-"
@@ -2339,11 +2399,19 @@ GD_CSS = """
 .gs-table th:first-child,.gs-table td:first-child{text-align:left;font-weight:700}
 .gs-table td:nth-child(2){font-weight:900;color:#fde68a}
 .gs-group{font-size:1rem;font-weight:800;margin:14px 0 6px}
-.gs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
-.gs-tile{border-radius:10px;padding:8px 12px;color:#fff;background:#172033;
-  border:1px solid rgba(255,255,255,.14)}
-.gs-tile small{display:block;font-size:.76rem;color:#cbd5e1;white-space:nowrap}
-.gs-tile b{font-size:1.4rem;font-weight:900;line-height:1.25;font-variant-numeric:tabular-nums}
+.gs-panels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:18px 0 10px}
+.gs-panel{border-radius:14px;overflow:hidden;background:#0f172a;border:1px solid rgba(255,255,255,.16);
+  display:grid;align-content:stretch}
+.gs-detail{width:100%;height:100%;table-layout:fixed;border-collapse:collapse;margin:0 !important;color:#fff;
+  font-size:1rem;font-variant-numeric:tabular-nums}
+.gs-detail th,.gs-detail td{border:0 !important;padding:6px 14px !important;text-align:right;color:#fff}
+.gs-detail th{background:#7f1d1d;font-size:.86rem;font-weight:800;white-space:nowrap}
+.gs-detail th:first-child{font-size:1rem;width:43%}
+.gs-detail td{border-bottom:1px solid rgba(255,255,255,.12) !important}
+.gs-detail tbody tr:nth-child(even){background:rgba(255,255,255,.04)}
+.gs-detail th:first-child,.gs-detail td:first-child{text-align:left;font-weight:700;white-space:nowrap}
+.gs-detail td:nth-child(2){font-weight:900;color:#fde68a}
+@media (max-width:1000px){.gs-panels{grid-template-columns:minmax(0,1fr)}}
 </style>
 """
 
@@ -2389,6 +2457,27 @@ def _gd_course_mask(t, picks):
         if label in picks:
             m |= hit & ball
     return m
+
+
+def _game_stats_table_html(labels, stats):
+    """試合成績の表（全体・OP戦・公式戦の3列）"""
+    head = "".join(f"<th>{g}</th>" for g in labels)
+    parts = {}
+    for title, keys in GD_STAT_GROUPS:
+        body = "".join(
+            f"<tr><td>{k}</td>"
+            + "".join(f"<td>{fmt_game_stat(k, s[k])}</td>" for s in stats)
+            + "</tr>"
+            for k in keys
+        )
+        parts[title] = (
+            f"<table class='gs-detail'><thead><tr><th>{title}</th>{head}</tr></thead>"
+            f"<tbody>{body}</tbody></table>"
+        )
+    cols = [["打撃成績"], ["打撃指標", "走塁"], ["スイング・選球", "守備"]]
+    return "<div class='gs-panels'>" + "".join(
+        "<div class='gs-panel'>" + "".join(parts[t] for t in c) + "</div>" for c in cols
+    ) + "</div>"
 
 
 GD_CHART_BG = "#0f172a"
@@ -2574,8 +2663,8 @@ def _render_game_charts(p, player):
     for ui, (title, note, fig, key) in zip(st.columns(3), specs):
         with ui:
             st.markdown(
-                f"<div class='gs-group' style='margin-bottom:0'>{title}</div>"
-                f"<div style='font-size:.78rem;opacity:.75;margin-bottom:6px'>{note}</div>",
+                f"<div class='eq-head'><div class='gs-group' style='margin-bottom:0'>{title}</div>"
+                f"<div style='font-size:.78rem;opacity:.75;margin-bottom:6px'>{note}</div></div>",
                 unsafe_allow_html=True,
             )
             st.plotly_chart(fig, use_container_width=True, key=key, theme=None,
@@ -2669,7 +2758,7 @@ def render_game_stats_tab(tables, player):
     cur = filter_game_tables(tables, game_type, game_id or None)
     stats = calc_game_stats(cur, player, cond if filtered else None)
     st.caption(
-        f"**{player}** ／ {game_type} ／ {names.get(game_id, 'すべての試合')} ／ "
+        f"**{player}** ／ 図: {game_type}・表: {ALL_GAMES}／{'／'.join(GAME_TYPES)} ／ {names.get(game_id, 'すべての試合')} ／ "
         f"{'詳細条件あり' if filtered else '全状況'} ／ 打席 n={stats['打席']}・投球 n={stats['_投球数']}"
     )
     shown = cur["pitch"][cur["pitch"]["player"] == player]
@@ -2678,13 +2767,14 @@ def render_game_stats_tab(tables, player):
         st.info("条件に合う投球がないため、図は表示できません。")
     else:
         _render_game_charts(shown, player)
-    html = ""
-    for title, keys in GD_STAT_GROUPS:
-        html += f"<div class='gs-group'>{title}</div><div class='gs-grid'>" + "".join(
-            f"<div class='gs-tile'><small>{k}</small><b>{fmt_game_stat(k, stats[k])}</b></div>"
-            for k in keys
-        ) + "</div>"
-    st.markdown(html, unsafe_allow_html=True)
+    labels = [ALL_GAMES] + GAME_TYPES
+    by_type = [
+        calc_game_stats(
+            filter_game_tables(tables, g, game_id or None), player, cond if filtered else None
+        )
+        for g in labels
+    ]
+    st.markdown(_game_stats_table_html(labels, by_type), unsafe_allow_html=True)
     if filtered:
         st.caption(
             "打席の成績は「打席が終わった1球」が条件に合うものだけを数えます。"
@@ -2926,7 +3016,7 @@ OV_CSS = """
   border:2px solid #fbbf24;box-shadow:0 0 22px rgba(239,68,68,.65);font-size:1.02rem}
 .ov-elite{display:inline-block;background:linear-gradient(135deg,#fde68a,#f59e0b);color:#7f1d1d;
   font-weight:900;border-radius:999px;padding:2px 12px;margin-right:8px}
-.st-key-hex_elite,.st-key-hex_normal{height:580px !important;box-sizing:border-box;
+.st-key-hex_elite,.st-key-hex_normal{height:580px !important;min-height:580px;flex:none !important;box-sizing:border-box;
   border-radius:14px;padding:10px;display:flex;flex-direction:column;justify-content:space-between}
 .st-key-hex_normal{border:1px solid rgba(255,255,255,.16);
   background:linear-gradient(160deg,#1e293b,#0f172a);box-shadow:0 4px 14px rgba(0,0,0,.3)}
@@ -2935,26 +3025,28 @@ OV_CSS = """
   box-shadow:0 0 24px rgba(239,68,68,.45)}
 .ov-hex-blue{background:#eff6ff;color:#1e3a8a;border:2px solid #3b82f6}
 .ov-hex-white{background:#ffffff;color:#111827;border:2px solid #cbd5e1}
-.ov-dev-card{height:580px;box-sizing:border-box;overflow-y:auto;border-radius:14px;padding:12px 14px;
-  background:linear-gradient(160deg,#1e293b,#0f172a);
+.ov-dev-card{height:580px;box-sizing:border-box;border-radius:14px;padding:12px 14px;
+  background:linear-gradient(160deg,#1e293b,#0f172a);display:flex;flex-direction:column;
   border:1px solid rgba(96,165,250,.4);box-shadow:0 4px 14px rgba(0,0,0,.3);color:#fff}
-.ov-dev-title{font-size:.98rem;font-weight:800;margin-bottom:8px;padding-bottom:6px;
+.ov-dev-title{font-size:1.15rem;font-weight:800;padding-bottom:6px;margin-bottom:8px;
   border-bottom:2px solid #3b82f6;color:#f8fafc}
-.ov-dev-table{width:100%;border-collapse:collapse;font-size:.81rem;line-height:1.45}
-.ov-dev-table th{background:rgba(59,130,246,.22);color:#e2e8f0;padding:6px 8px;
-  border:1px solid rgba(255,255,255,.16);text-align:left;font-weight:800;position:sticky;top:0}
-.ov-dev-table td{padding:6px 8px;border:1px solid rgba(255,255,255,.14);vertical-align:top}
-.ov-dev-cat{display:inline-block;background:rgba(251,191,36,.2);color:#fde68a;
-  border:1px solid rgba(251,191,36,.45);border-radius:4px;padding:0 5px;
-  font-size:.72rem;font-weight:800;margin-bottom:3px}
-.ov-dev-item{margin:2px 0}
-.ov-dev-cur-val{color:#4ade80;font-weight:800;white-space:nowrap}
-.ov-dev-cur-na{color:#94a3b8;font-size:.78rem;white-space:nowrap}
+.ov-dev-body{flex:1 1 auto;min-height:0;overflow-y:auto}
+.ov-dev-table{width:100%;height:100%;border-collapse:collapse;line-height:1.25;margin:0 !important}
+.ov-dev-table.s{font-size:1.02rem}.ov-dev-table.m{font-size:1.14rem}.ov-dev-table.l{font-size:1.28rem}.ov-dev-table.xl{font-size:1.55rem}
+.ov-dev-table th{background:#1e3a6b;color:#e2e8f0;padding:4px 10px !important;height:30px;font-size:.9rem;
+  border:1px solid rgba(255,255,255,.16) !important;text-align:left;font-weight:800;position:sticky;top:0}
+.ov-dev-table td{padding:3px 10px !important;border:1px solid rgba(255,255,255,.14) !important;
+  vertical-align:middle;font-weight:700;color:#fff}
+.ov-dev-table th:last-child,.ov-dev-table td:last-child:not(:first-child){text-align:right;white-space:nowrap}
+.ov-dev-table tr.cat td{height:26px;font-size:.88rem;font-weight:800;color:#fde68a;
+  background:rgba(251,191,36,.14)}
+.ov-dev-table td.ov-dev-cur-val{color:#4ade80;font-size:1.12em;font-weight:900}
+.ov-dev-table td.ov-dev-cur-na{color:#94a3b8;font-size:.84em;font-weight:500}
 .ov-detail-box{border-radius:12px;padding:10px 14px;margin:4px 0 14px;
   background:rgba(36,59,85,.35);border:1px solid rgba(255,255,255,.16)}
 .cb-hero-card{border-radius:16px;padding:14px;background:linear-gradient(135deg,#1e293b,#0f172a);
   border:1px solid rgba(255,255,255,.16);box-shadow:0 6px 18px rgba(0,0,0,.28);height:100%}
-.cb-hero-photo{border-radius:12px;height:320px;width:100%;object-fit:cover;object-position:top;display:block}
+.cb-hero-photo{border-radius:12px;height:320px !important;width:100% !important;object-fit:cover !important;object-position:top;display:block}
 .cb-hero-empty{height:260px;display:flex;align-items:center;justify-content:center;
   border-radius:12px;background:rgba(255,255,255,.06);color:#cbd5e1}
 .cb-xba-box{margin-bottom:14px;border-radius:16px;padding:22px 24px;background:linear-gradient(135deg,#1d4ed8,#0f172a);
@@ -3137,14 +3229,14 @@ def _build_mini_hex_fig(
     fig.update_layout(
         polar=dict(
             radialaxis=dict(
-                visible=True, range=[0, 10], tickvals=[0, 5, 10], tickfont=dict(size=8)
+                visible=True, range=[0, 10], tickvals=[0, 5, 10], tickfont=dict(size=8, color="#cbd5e1")
             ),
             angularaxis=dict(tickfont=dict(size=10, color="#fff")),
             bgcolor="rgba(15, 23, 42, 0.55)",
         ),
-        paper_bgcolor="rgba(0,0,0,0)",
+        paper_bgcolor="#0f172a",
         height=height,
-        margin=dict(l=32, r=32, t=22, b=22),
+        margin=dict(l=70, r=70, t=26, b=26),
     )
     return fig
 
@@ -3163,9 +3255,11 @@ def _get_dev_sheet_for_player(player):
     return None
 
 
-def _calc_dev_sheet_current(metric_key, player, me_practice_df, game_df):
+def _calc_dev_sheet_current(metric_key, player, me_practice_df, game_df, tables=None):
     if not metric_key:
         return "数値なし", False
+    if metric_key.startswith("game:"):
+        return calc_dev_stat(tables, player, metric_key[5:])
     if metric_key == "practice_upper_avg":
         if me_practice_df is not None and not me_practice_df.empty:
             up_col = _resolve_col(me_practice_df.columns, "アッパースイング度")
@@ -3200,7 +3294,7 @@ def _calc_dev_sheet_current(metric_key, player, me_practice_df, game_df):
     return "数値なし", False
 
 
-def _render_dev_sheet_html(player, me_practice_df, game_df):
+def _render_dev_sheet_html(player, me_practice_df, game_df, tables=None):
     sheet = _get_dev_sheet_for_player(player)
     if not sheet:
         return (
@@ -3211,26 +3305,25 @@ def _render_dev_sheet_html(player, me_practice_df, game_df):
         )
     rows_html = []
     for cat, items in sheet:
-        goal_lines = []
-        cur_lines = []
+        rows_html.append(f"<tr class='cat'><td colspan='2'>{_esc(cat.strip('()'))}</td></tr>")
         for goal_txt, metric_key in items:
-            cur_txt, has_val = _calc_dev_sheet_current(metric_key, player, me_practice_df, game_df)
+            cur_txt, has_val = _calc_dev_sheet_current(
+                metric_key, player, me_practice_df, game_df, tables
+            )
             cur_cls = "ov-dev-cur-val" if has_val else "ov-dev-cur-na"
-            goal_lines.append(f"<div class='ov-dev-item'>{_esc(goal_txt)}</div>")
-            cur_lines.append(f"<div class='ov-dev-item {cur_cls}'>{_esc(cur_txt)}</div>")
-        rows_html.append(
-            "<tr>"
-            f"<td><span class='ov-dev-cat'>{_esc(cat)}</span>{''.join(goal_lines)}</td>"
-            f"<td><div style='height:19px;'></div>{''.join(cur_lines)}</td>"
-            "</tr>"
-        )
+            rows_html.append(
+                f"<tr><td>{_esc(goal_txt)}</td><td class='{cur_cls}'>{_esc(cur_txt)}</td></tr>"
+            )
+    # 目標の数に合わせて文字の大きさを変え、枠いっぱいに表示する
+    n_goals = sum(len(items) for _, items in sheet)
+    size = "s" if n_goals >= 8 else "m" if n_goals >= 5 else "l" if n_goals >= 3 else "xl"
     return (
         "<div class='ov-dev-card'>"
         "<div class='ov-dev-title'>📋 育成シート</div>"
-        "<table class='ov-dev-table'>"
-        "<thead><tr><th style='width:72%'>目標</th><th style='width:28%'>現状</th></tr></thead>"
+        f"<div class='ov-dev-body'><table class='ov-dev-table {size}'>"
+        "<thead><tr><th>目標</th><th>現状</th></tr></thead>"
         f"<tbody>{''.join(rows_html)}</tbody>"
-        "</table></div>"
+        "</table></div></div>"
     )
 
 
@@ -3284,7 +3377,7 @@ def _render_hex_radar(
     col_dev, col_stats, col_radar = st.columns([1.15, 1.2, 1.3])
     with col_dev:
         st.markdown(
-            _render_dev_sheet_html(player, me_practice_df, game_df),
+            _render_dev_sheet_html(player, me_practice_df, game_df, tables),
             unsafe_allow_html=True,
         )
     with col_stats:
@@ -4593,9 +4686,9 @@ ZONE_CSS = """
 .zn-face.r img,.zn-face.r .ph{border-color:#3b82f6}
 .zn-face small{display:block;font-size:.6rem;letter-spacing:.14em;opacity:.75}
 .zn-vsmark{font-size:1.8rem;font-weight:900;font-style:italic;color:#fbbf24;text-align:center}
-.cmp-player-box{text-align:center;padding:8px;border-radius:12px;background:rgba(15,23,42,.7);border:1px solid rgba(255,255,255,.16)}
+.cmp-player-box{height:230px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:8px;border-radius:12px;background:rgba(15,23,42,.7);border:1px solid rgba(255,255,255,.16)}
 .cmp-player-name{font-size:.92rem;font-weight:900;color:#fff;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cmp-player-photo{width:100%;max-width:140px;height:170px;object-fit:cover;object-position:top;border-radius:10px;border:2px solid #ef4444;display:inline-block}
+.cmp-player-photo{width:100% !important;max-width:170px !important;height:170px !important;object-fit:cover !important;object-position:top;border-radius:10px;border:2px solid #ef4444;display:inline-block}
 .cmp-player-photo.b{border-color:#3b82f6}
 .cmp-player-empty{width:100%;max-width:140px;height:170px;margin:0 auto;border-radius:10px;background:rgba(255,255,255,.08);display:flex;align-items:center;justify-content:center;color:#cbd5e1;font-size:2rem}
 .gm-block{border-radius:14px;padding:14px 16px;margin-bottom:6px;color:#fff;
@@ -5064,7 +5157,7 @@ def render_compare_tab(db_df, db_game, model, login_player=None):
         b_name, b_icon, hand_b, b_uri = f"Team Top{len(top) or 5}", "🏆", hand_a, ""
     a_uri = _fetch_photo_data_uri(_get_player_photo_url(player_a))
     col_a_p, col_a_h, col_vs, col_b_h, col_b_p = st.columns(
-        [1.0, 1.8, 0.45, 1.8, 1.0], vertical_alignment="center"
+        [1.0, 1.8, 0.45, 1.8, 1.0], vertical_alignment="top"
     )
     with col_a_p:
         media_a = (
@@ -5090,7 +5183,10 @@ def render_compare_tab(db_df, db_game, model, login_player=None):
             key="cmp_hex_a",
         )
     with col_vs:
-        st.markdown("<div class='zn-vsmark'>VS</div>", unsafe_allow_html=True)
+        st.markdown(
+            "<div class='zn-vsmark' style='line-height:230px'>VS</div>",
+            unsafe_allow_html=True,
+        )
     with col_b_h:
         st.plotly_chart(
             _build_mini_hex_fig(
@@ -5653,6 +5749,40 @@ def render_admin_meat_table_tab(db_df, db_game, selected_year):
                             st.error(f"❌ 試合データの削除に失敗: {msg_g}")
 
 
+HERO_CSS = """
+<style>
+.ph{position:relative;overflow:hidden;border-radius:16px;height:148px;margin:0 0 8px;color:#fff;
+  background:linear-gradient(112deg,#e60012 0 1.1%,transparent 1.1% 1.9%,#e60012 1.9% 2.3%,transparent 2.3%),
+  linear-gradient(112deg,#0a0a0c 62%,#b8000f 62.1%,#5c0008 100%);background-origin:border-box;border:1px solid rgba(255,255,255,.12)}
+.ph-text{position:absolute;left:54px;top:50%;transform:translateY(-50%)}
+.ph-en,.ph-num b{font-family:"Avenir Next","Futura","Segoe UI","Arial Black",sans-serif;
+  font-style:italic;font-weight:900;line-height:1;white-space:nowrap}
+.ph-en{font-size:clamp(1.5rem,4.2vw,3.3rem)}
+.ph-en b{color:#ff2a3a;font-weight:900}
+.ph-ja{margin-top:12px;font-size:1.05rem;font-weight:700;letter-spacing:.32em;color:#e2e8f0}
+.ph-num{position:absolute;right:30px;top:50%;transform:translateY(-50%);text-align:right}
+.ph-num b{display:block;font-size:5.4rem;letter-spacing:-.03em}
+.ph-num span{display:block;margin-top:4px;font-size:1.05rem;font-weight:800;letter-spacing:.08em}
+@media (max-width:700px){.ph{height:112px}.ph-en{font-size:1.18rem}.ph-text{left:26px}.ph-ja{letter-spacing:.14em;font-size:.84rem}
+  .ph-num{right:12px}.ph-num b{font-size:2.8rem}.ph-num span{font-size:.74rem;letter-spacing:0}}
+</style>
+"""
+
+
+def _personal_hero_html(player):
+    m = re.match(r"^#(\d+)\s*(.*)$", str(player or ""))
+    num = (
+        f"<div class='ph-num'><b>{m.group(1)}</b><span>{_esc(m.group(2))}</span></div>"
+        if m
+        else ""
+    )
+    return (
+        f"{HERO_CSS}<div class='ph'><div class='ph-text'>"
+        "<div class='ph-en'>BATTING <b>ANALYSIS</b></div>"
+        f"<div class='ph-ja'>個人打撃分析</div></div>{num}</div>"
+    )
+
+
 # --- アプリケーション本体 ---
 st.set_page_config(
     page_title="TOYOTA BASEBALL", layout="wide", initial_sidebar_state="collapsed"
@@ -5694,7 +5824,7 @@ else:
         add_squared_up(db_practice_raw),
         add_squared_up(db_game_raw),
     )
-    st.markdown(NAV_CSS, unsafe_allow_html=True)
+    st.markdown(NAV_CSS + EQ_CSS, unsafe_allow_html=True)
     with st.sidebar:
         selected_year = st.radio(
             "年度",
@@ -5858,7 +5988,7 @@ else:
             db_df, knn_model, is_admin=is_admin, login_player=login_player
         )
     if page == P_PERSONAL:
-        st.title("🔵 個人別打撃分析")
+        st.markdown(_personal_hero_html(selected_player), unsafe_allow_html=True)
         if db_df.empty:
             st.info(f"{selected_year}年の練習データがまだ登録されていません。")
         elif not selected_player:
